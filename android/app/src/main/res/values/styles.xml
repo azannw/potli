@@ -1,0 +1,19 @@
+<resources>
+
+    <!-- Shared theme items. API 29+ items live in values-v29/styles.xml, because minSdk is 24. -->
+    <style name="Base.AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Customize your theme here. -->
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <!-- Dark window from the first frame, so the app never flashes white. -->
+        <item name="android:windowBackground">@color/app_bg</item>
+        <!-- With edgeToEdgeEnabled=true, React Native makes both bars transparent at runtime,
+             so these two only apply before that runs; the window background shows through. -->
+        <item name="android:statusBarColor">@color/app_bg</item>
+        <item name="android:navigationBarColor">@color/app_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- Base application theme (API 24-28). -->
+    <style name="AppTheme" parent="Base.AppTheme" />
+
+</resources>

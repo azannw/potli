@@ -1,0 +1,13 @@
+name = "hisaab-remind"
+main = "src/index.ts"
+compatibility_date = "2026-11-25"
+workers_dev = true
+
+# Worker logs (console.error lines) in the Cloudflare dashboard. Tokens and keys are never logged.
+[observability]
+enabled = true
+
+# Secrets: set with `npx wrangler secret put <NAME>`, never written in this file.
+#   FIREBASE_PROJECT_ID     your Firebase project id
+#   FIREBASE_CLIENT_EMAIL   client_email from the service account JSON
+#   FIREBASE_PRIVATE_KEY    private_key from the service account JSON

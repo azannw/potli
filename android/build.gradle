@@ -1,0 +1,24 @@
+buildscript {
+    ext {
+        buildToolsVersion = "37.0.0"
+        minSdkVersion = 24
+        compileSdkVersion = 37
+        targetSdkVersion = 36
+        ndkVersion = "27.1.12297006"
+        // Firebase Android SDK (BoM 35) ships Kotlin 2.4 metadata; a 2.3 compiler reads it, 2.2 cannot.
+        kotlinVersion = "2.3.21"
+    }
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle")
+        classpath("com.facebook.react:react-native-gradle-plugin")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
+        // Version from @react-native-firebase/app package.json sdkVersions.android.gmsGoogleServicesGradle
+        classpath("com.google.gms:google-services:4.5.0")
+    }
+}
+
+apply plugin: "com.facebook.react.rootproject"

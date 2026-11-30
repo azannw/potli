@@ -1,0 +1,12 @@
+<resources>
+
+    <!-- Base application theme (API 29+): the shared items plus the API 29 ones. -->
+    <style name="AppTheme" parent="Base.AppTheme">
+        <item name="android:forceDarkAllowed">false</item>
+        <!-- No light scrim behind the system bars on a light-mode phone; the app is dark.
+             React Native's edge-to-edge reads enforceNavigationBarContrast from the theme. -->
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+
+</resources>

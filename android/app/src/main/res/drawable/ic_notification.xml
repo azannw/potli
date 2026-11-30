@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the logo's divide sign as white squares. Android tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.25,1.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M1.25,10.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M5.75,10.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.25,10.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14.75,10.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M19.25,10.25h3.5v3.5h-3.5z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.25,19.25h3.5v3.5h-3.5z"/>
+</vector>

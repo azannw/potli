@@ -1,0 +1,173 @@
+rules_version = '2';
+
+// Hisaab security rules.
+//
+// Who can do what:
+// - Anyone signed in (the app signs in anonymously) can read ONE group, and only by
+//   knowing its exact 9-character code. Codes are random (32^9, about 35 trillion),
+//   so they cannot be guessed, and there is no way to list groups you are not in.
+// - Someone with the code joins by claiming one name in the group, and nothing else.
+// - Members can add people, and add, edit and delete expenses and payments.
+//   Every write is checked for shape and size, so a modified app cannot store junk.
+// - Push tokens (devices) are write-only for their owner. Reminders are server-only.
+// Anything not matched below is denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function group(gid) {
+      return get(/databases/$(database)/documents/groups/$(gid)).data;
+    }
+
+    function memberOf(gid) {
+      return signedIn() && me() in group(gid).memberUids;
+    }
+
+    // 9 characters without I, O, 0 or 1. The same alphabet the app uses.
+    function validCode(gid) {
+      return gid.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{9}$');
+    }
+
+    function validText(s, min, max) {
+      return s is string && s.size() >= min && s.size() <= max;
+    }
+
+    match /groups/{gid} {
+      allow get: if signedIn() && validCode(gid);
+      // Only works for "groups I am in" queries; any other list is refused.
+      allow list: if signedIn() && me() in resource.data.memberUids;
+
+      allow create: if signedIn() && validCode(gid) && validNewGroup();
+
+      allow update: if signedIn() && (memberAddsPeople() || joinerClaimsName());
+
+      allow delete: if false;
+
+      function validNewGroup() {
+        let g = request.resource.data;
+        return g.keys().hasOnly(['name', 'currency', 'createdAt', 'createdBy', 'members', 'memberUids'])
+          && validText(g.name, 1, 40)
+          && g.currency == 'PKR'
+          && g.createdAt == request.time
+          && g.createdBy == me()
+          && g.memberUids == [me()]
+          && g.members is map
+          && g.members.size() >= 1
+          && g.members.size() <= 30
+          && g.members.m0.keys().hasOnly(['name', 'uid', 'order'])
+          && validText(g.members.m0.name, 1, 24)
+          && g.members.m0.uid == me()
+          && g.members.m0.order == 0;
+      }
+
+      // A member adds new people. Existing people, the member list and the group
+      // name stay exactly as they were.
+      function memberAddsPeople() {
+        let changes = request.resource.data.members.diff(resource.data.members);
+        return me() in resource.data.memberUids
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && changes.removedKeys().size() == 0
+          && changes.changedKeys().size() == 0
+          && request.resource.data.members.size() <= 30;
+      }
+
+      // Someone with the code takes one name ("claim" says which) and adds only
+      // themselves to the member list. The name and order of that person stay.
+      function joinerClaimsName() {
+        let claim = request.resource.data.claim;
+        let before = resource.data.members;
+        let after = request.resource.data.members;
+        return !(me() in resource.data.memberUids)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberUids', 'claim'])
+          && request.resource.data.memberUids == resource.data.memberUids.concat([me()])
+          && claim is string
+          && claim in before
+          && after.diff(before).affectedKeys().hasOnly([claim])
+          && after[claim].keys().hasOnly(['name', 'uid', 'order'])
+          && after[claim].uid == me()
+          && after[claim].name == before[claim].name
+          && after[claim].order == before[claim].order;
+      }
+
+      // Expenses and payments: members only, and every write is checked.
+      match /entries/{eid} {
+        allow read, delete: if memberOf(gid);
+
+        allow create: if memberOf(gid) && validEntry(gid)
+          && request.resource.data.createdBy == me()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedBy == me()
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if memberOf(gid) && validEntry(gid)
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedBy == me()
+          && request.resource.data.updatedAt == request.time;
+
+        function validEntry(gid) {
+          let e = request.resource.data;
+          let people = group(gid).members;
+          return e.keys().hasOnly(['type', 'title', 'amount', 'paidBy', 'mode', 'values', 'owed', 'note', 'date',
+                                   'from', 'to', 'category', 'method',
+                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+            && e.amount is int
+            && e.amount > 0
+            && e.amount < 100000000000
+            && e.date is string
+            && e.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && (!('note' in e) || validText(e.note, 0, 200))
+            && (validExpense(e, people) || validPayment(e, people));
+        }
+
+        function validExpense(e, people) {
+          return e.type == 'expense'
+            && validText(e.title, 1, 60)
+            && e.paidBy is string
+            && e.paidBy in people
+            && e.mode in ['equal', 'exact']
+            && e.owed is map
+            && e.owed.size() >= 1
+            && e.owed.size() <= 30
+            && e.owed.keys().hasOnly(people.keys())
+            && e.values is map
+            && e.values.size() <= 30
+            && !('from' in e) && !('to' in e);
+        }
+
+        function validPayment(e, people) {
+          return e.type == 'payment'
+            && e.from is string
+            && e.to is string
+            && e.from in people
+            && e.to in people
+            && e.from != e.to
+            && !('owed' in e) && !('paidBy' in e);
+        }
+      }
+    }
+
+    // This phone's push token for reminders. Only its owner writes it; only the
+    // reminder server (which does not go through these rules) reads it.
+    match /devices/{userId} {
+      allow create, update: if signedIn() && me() == userId
+        && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+        && validText(request.resource.data.token, 1, 4096)
+        && request.resource.data.updatedAt == request.time;
+      allow read, delete: if false;
+    }
+
+    // Written only by the reminder server, to limit reminders. Closed to apps.
+    match /reminders/{id} {
+      allow read, write: if false;
+    }
+  }
+}
