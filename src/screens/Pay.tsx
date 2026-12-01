@@ -1,33 +1,47 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
-import { Bottom, Button, Card, Header, IconButton, Input, People, Person, Screen, T } from '../ui';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { C, F } from '../theme';
+import { Box, Choices, Field, Item, Nav, Screen, Sheet, T, TextAction, Tiles, toast } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { addDays, dayLabel, isoDay, parseRupees, plain, typingAmount } from '../money';
+import { dayLabel, isoDay, parseRupees, plain, typingAmount } from '../money';
+import { addTxn, deleteTxn, updateTxn, useBook } from '../book/store';
+import { rankCats } from '../book/calc';
+import { DateSheet } from '../parts';
 import type { Props } from '../nav';
 
 export default function Pay({ navigation, route }: Props<'Pay'>) {
   const { gid, id } = route.params;
   const group = useGroup(gid);
   const existing = useEntry(gid, id);
+  const book = useBook();
   const uid = currentUid();
   const members = useMemo(() => group?.members ?? [], [group]);
   const me = members.find((m) => m.uid === uid);
-  const people = useMemo(() => (me ? [me, ...members.filter((m) => m.id !== me.id)] : members), [me, members]);
-  const label = (mid: string, name: string) => (mid === me?.id ? 'You' : name);
+  const people = useMemo(
+    () => (me ? [me, ...members.filter((m) => m.id !== me.id)] : members).map((m) => ({ id: m.id, name: m.id === me?.id ? 'You' : m.name })),
+    [me, members],
+  );
 
   const [from, setFrom] = useState<string | null>(route.params.from ?? null);
   const [to, setTo] = useState<string | null>(route.params.to ?? null);
-  const [amountText, setAmountText] = useState(route.params.amount ? plain(route.params.amount) : '');
+  const [amountText, setAmountText] = useState(route.params.amount ? plain(route.params.amount).replace(/,/g, '') : '');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(isoDay(new Date()));
   const [loaded, setLoaded] = useState(!id);
+  const [sheet, setSheet] = useState<null | 'from' | 'to' | 'date' | 'account' | 'cat'>(null);
+  // Also record it in your own accounts (new payments you are part of).
+  const [account, setAccount] = useState<string | null>(null);
+  const expenseCats = useMemo(() => rankCats(book.cats.filter((c) => c.kind === 'expense' && !c.hidden), book.txns), [book]);
+  const [cat, setCat] = useState<string | undefined>(undefined);
+  const saving = useRef(false);
+  // The entry in your own accounts made from this payment, if any.
+  const mine = id ? book.txns.find((t) => t.pay?.gid === gid && t.pay.eid === id) : undefined;
 
   useEffect(() => {
     if (loaded || !existing || existing.type !== 'payment') return;
     setFrom(existing.from);
     setTo(existing.to);
-    setAmountText(plain(existing.amount));
+    setAmountText(plain(existing.amount).replace(/,/g, ''));
     setNote(existing.note ?? '');
     setDate(existing.date);
     setLoaded(true);
@@ -35,105 +49,151 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
 
   const total = parseRupees(amountText) ?? 0;
   const canSave = loaded && total > 0 && !!from && !!to && from !== to;
+  const name = (mid: string | null) => people.find((p) => p.id === mid)?.name ?? 'Choose';
+  const iPay = !!me && from === me.id;
+  const iGet = !!me && to === me.id;
+  const involved = !id && (iPay || iGet);
+  const catId = cat ?? expenseCats[0]?.id;
 
   // One person cannot pay themselves: picking someone on one side clears them from the other.
-  const pickFrom = (mid: string) => {
-    setFrom(mid);
-    if (to === mid) setTo(null);
-  };
-  const pickTo = (mid: string) => {
-    setTo(mid);
-    if (from === mid) setFrom(null);
+  const pick = (side: 'from' | 'to', mid: string) => {
+    if (side === 'from') {
+      setFrom(mid);
+      if (to === mid) setTo(null);
+    } else {
+      setTo(mid);
+      if (from === mid) setFrom(null);
+    }
+    setSheet(null);
   };
 
   const save = () => {
-    if (!canSave || !from || !to) return;
-    saveEntry(gid, { type: 'payment', amount: total, from, to, note, date }, id);
-    // Back to where it was opened from: Settle up (the paid row is gone) or the list.
+    if (!canSave || !from || !to || saving.current) return;
+    saving.current = true;
+    const eid = saveEntry(gid, { type: 'payment', amount: total, from, to, note, date }, id);
+    // Already in your accounts: keep that entry in step.
+    if (mine && (mine.amount !== total || mine.date !== date)) updateTxn({ ...mine, amount: total, date });
+    if (involved && account && group) {
+      if (iGet) {
+        // Money coming back to you: your account goes up, but it is not income.
+        addTxn({ kind: 'income', amount: total, date, account, note: `${name(from)} paid back, ${group.name}`, adjust: true, pay: { gid, eid, group: group.name } });
+      } else {
+        // Paying your part of what someone else bought: that is your spending.
+        addTxn({ kind: 'expense', amount: total, date, account, cat: catId, note: `Paid ${name(to)}, ${group.name}`, pay: { gid, eid, group: group.name } });
+      }
+      toast('Also added to your accounts');
+    }
     navigation.goBack();
   };
 
   const remove = () =>
-    Alert.alert('Delete this payment?', 'Balances go back to how they were before it.', [
+    Alert.alert('Delete this payment?', mine ? 'Balances go back to how they were before it. The entry in your accounts is deleted too.' : 'Balances go back to how they were before it.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
           if (id) removeEntry(gid, id);
+          if (mine) deleteTxn(mine.id);
           navigation.goBack();
         },
       },
     ]);
 
+  const accountName = account ? book.accounts.find((a) => a.id === account)?.name ?? 'Not added' : 'Not added';
+
   return (
     <Screen>
+      <Nav
+        left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
+        title={id ? 'Edit payment' : 'Payment'}
+        sub={group?.name}
+        right={[{ label: 'Save', strong: true, disabled: !canSave, onPress: save }]}
+      />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Header
-          onBack={() => navigation.goBack()}
-          closeIcon
-          title="Payment"
-          right={id ? <IconButton name="trash" label="Delete payment" onPress={remove} color={C.danger} /> : null}
-        />
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <T v="title" style={{ fontSize: 24, color: C.mute, fontFamily: F.medium }}>
-              Rs
-            </T>
-            <Input
-              big
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
+            <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
+            <TextInput
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
+              placeholderTextColor={C.fg3}
               keyboardType="decimal-pad"
               autoFocus={!id && !route.params.amount}
+              selectionColor={C.fg2}
+              cursorColor={C.fg}
+              maxFontSizeMultiplier={1.15}
               accessibilityLabel="Amount in rupees"
-              style={{ flex: 1 }}
+              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, color: C.fg, padding: 0 }}
             />
           </View>
-
-          <T v="label" style={{ paddingTop: 20, paddingBottom: 12 }}>
-            From
-          </T>
-          <People>
-            {people.map((p) => (
-              <Person key={p.id} name={label(p.id, p.name)} on={from === p.id} onPress={() => pickFrom(p.id)} />
-            ))}
-          </People>
-
-          <T v="label" style={{ paddingTop: 24, paddingBottom: 12 }}>
-            To
-          </T>
-          <People>
-            {people.map((p) => (
-              <Person key={p.id} name={label(p.id, p.name)} on={to === p.id} onPress={() => pickTo(p.id)} />
-            ))}
-          </People>
-
-          <Input
-            value={note}
-            onChangeText={setNote}
-            placeholder="Note (optional)"
-            maxLength={200}
-            accessibilityLabel="Note"
-            style={{ marginTop: 28 }}
-          />
-
-          <Card style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, marginTop: 10 }}>
-            <T v="body" style={{ flex: 1, color: C.mute, fontSize: 15 }}>
-              Date
-            </T>
-            <IconButton name="back" label="Day before" onPress={() => setDate(addDays(date, -1))} />
-            <T v="bodyMedium" style={{ minWidth: 92, textAlign: 'center' }}>
-              {dayLabel(date)}
-            </T>
-            <IconButton name="chevron" label="Day after" onPress={() => setDate(addDays(date, 1))} />
-          </Card>
+          <Box style={{ marginTop: 14 }}>
+            <Item label="From" value={name(from)} chevron onPress={() => setSheet('from')} />
+            <Item label="To" value={name(to)} chevron onPress={() => setSheet('to')} />
+            <Item label="Date" value={dayLabel(date)} chevron onPress={() => setSheet('date')} />
+          </Box>
+          <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
+            <Field value={note} onChangeText={setNote} placeholder="Note (optional)" maxLength={200} accessibilityLabel="Note" />
+          </View>
+          {involved ? (
+            <>
+              <Box style={{ marginTop: 18 }}>
+                <Item label={iGet ? 'Into my account' : 'From my account'} value={accountName} chevron onPress={() => setSheet('account')} />
+                {account && iPay ? (
+                  <Item label="Category" value={book.cats.find((c) => c.id === catId)?.name ?? 'Other'} chevron onPress={() => setSheet('cat')} />
+                ) : null}
+              </Box>
+              <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, lineHeight: 18 }}>
+                {iGet
+                  ? 'Optional. Adds the money to that account without counting it as income.'
+                  : 'Optional. Adds it to your spending, taken from that account.'}
+              </T>
+            </>
+          ) : null}
+          {id ? <TextAction label="Delete payment" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} /> : null}
         </ScrollView>
-        <Bottom>
-          <Button label="Save payment" onPress={save} disabled={!canSave} />
-        </Bottom>
       </KeyboardAvoidingView>
+      <Sheet open={sheet === 'from' || sheet === 'to'} onClose={() => setSheet(null)} title={sheet === 'to' ? 'To' : 'From'}>
+        <ScrollView style={{ maxHeight: 440 }}>
+          <Choices
+            items={people.map((p) => ({ key: p.id, label: p.name }))}
+            value={(sheet === 'to' ? to : from) ?? undefined}
+            onPick={(k) => pick(sheet === 'to' ? 'to' : 'from', k)}
+          />
+        </ScrollView>
+      </Sheet>
+      <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title="My account">
+        <ScrollView style={{ maxHeight: 440 }}>
+          <Choices
+            items={[{ key: '', label: 'Do not add' }, ...book.accounts.filter((a) => !a.hidden).map((a) => ({ key: a.id, label: a.name }))]}
+            value={account ?? ''}
+            onPick={(k) => {
+              setAccount(k || null);
+              setSheet(null);
+            }}
+          />
+        </ScrollView>
+      </Sheet>
+      <Sheet open={sheet === 'cat'} onClose={() => setSheet(null)} title="Category">
+        <Tiles
+          items={expenseCats}
+          value={catId}
+          onPick={(c) => {
+            setCat(c.id);
+            setSheet(null);
+          }}
+        />
+      </Sheet>
+      <DateSheet
+        open={sheet === 'date'}
+        value={date}
+        onClose={() => setSheet(null)}
+        onPick={(d) => {
+          setDate(d);
+          setSheet(null);
+        }}
+      />
     </Screen>
   );
 }

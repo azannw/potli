@@ -7,6 +7,7 @@
              React Native's edge-to-edge reads enforceNavigationBarContrast from the theme. -->
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
 
 </resources>

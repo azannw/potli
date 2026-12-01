@@ -1,0 +1,541 @@
+// The book lives in one JSON file in the app's private storage (book.json),
+// written through the native module: temp file, flush, rename. Nothing here
+// goes to Firebase. Every change updates the screens, the file and the
+// quick-add notification.
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import {
+  ACCOUNT_GROUPS,
+  freshBook,
+  newId,
+  type Account,
+  type Book,
+  type Category,
+  type Draft,
+  type Repeat,
+  type Saved,
+  type Settings,
+  type Txn,
+} from './model';
+import { daysIn, dueRepeats, periodAt, shiftPeriod, today, totals } from './calc';
+import { plain } from '../money';
+
+export interface NativeApi {
+  load(name: string): Promise<string | null>;
+  save(name: string, text: string): Promise<boolean>;
+  saveAs(fileName: string, mime: string, text: string): Promise<boolean>;
+  saveZipAs(fileName: string, mime: string, files: Record<string, string>): Promise<boolean>;
+  openText(): Promise<string | null>;
+  sync(info: Record<string, unknown>): void;
+  notificationsAllowed(): Promise<boolean>;
+  openNotificationSettings(): void;
+  setPrivate(on: boolean): void;
+  canLock(): Promise<boolean>;
+  unlock(title: string): Promise<boolean>;
+}
+
+export const Native: NativeApi | undefined = NativeModules.Hisaab;
+
+const FILE = 'book.json';
+
+let book: Book = freshBook();
+let ready = false;
+const listeners = new Set<() => void>();
+
+const emit = () => listeners.forEach((l) => l());
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+export const getBook = () => book;
+export const isReady = () => ready;
+
+/** The whole book; screens derive what they need with useMemo. */
+export function useBook(): Book {
+  return useSyncExternalStore(subscribe, getBook);
+}
+
+export function useReady(): boolean {
+  return useSyncExternalStore(subscribe, isReady);
+}
+
+// ---------------------------------------------------------------- reading a file safely
+
+/** Largest amount the app stores: Rs 999,999,999.99. */
+export const MAX_PAISA = 99_999_999_999;
+
+/** A real calendar date, YYYY-MM-DD, years 1900-2999. */
+export function isDate(s: unknown): s is string {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const y = +s.slice(0, 4);
+  const m = +s.slice(5, 7);
+  const d = +s.slice(8, 10);
+  return y >= 1900 && y <= 2999 && m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m);
+}
+const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= MAX_PAISA;
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+
+function cleanTxn(t: any, accounts: Set<string>): Txn | null {
+  if (!t || typeof t !== 'object') return null;
+  if (!['expense', 'income', 'transfer'].includes(t.kind)) return null;
+  if (!isAmount(t.amount) || !isDate(t.date)) return null;
+  if (typeof t.account !== 'string' || !accounts.has(t.account)) return null;
+  if (t.kind === 'transfer' && (typeof t.to !== 'string' || !accounts.has(t.to) || t.to === t.account)) return null;
+  const out: Txn = {
+    id: isId(t.id) ? t.id : newId(),
+    kind: t.kind,
+    amount: t.amount,
+    date: t.date,
+    account: t.account,
+    note: str(t.note, 200),
+    created: typeof t.created === 'number' ? t.created : 0,
+  };
+  if (t.kind === 'transfer') out.to = t.to;
+  else if (isId(t.cat)) out.cat = t.cat;
+  if (t.adjust === true) out.adjust = true;
+  if (isId(t.repeat)) out.repeat = t.repeat;
+  const s = t.split;
+  if (t.kind === 'expense' && s && typeof s.gid === 'string' && typeof s.eid === 'string' && Number.isSafeInteger(s.share) && s.share >= 0 && s.share <= t.amount) {
+    out.split = { gid: s.gid, eid: s.eid, group: str(s.group, 40), share: s.share };
+  }
+  const py = t.pay;
+  if (py && isId(py.gid) && isId(py.eid)) out.pay = { gid: py.gid, eid: py.eid, group: str(py.group, 40) };
+  return out;
+}
+
+function cleanDraft(d: any, accounts: Set<string>): Draft | null {
+  const t = cleanTxn({ ...d, date: '2000-01-01', id: 'x' }, accounts);
+  if (!t) return null;
+  return { kind: t.kind, amount: t.amount, account: t.account, to: t.to, cat: t.cat, note: t.note };
+}
+
+/** Accepts a saved book (or a backup) and returns a valid one, or null if it is not a Hisaab book. */
+export function cleanBook(raw: any): Book | null {
+  if (!raw || typeof raw !== 'object' || raw.v !== 1 || !Array.isArray(raw.accounts) || !Array.isArray(raw.txns)) return null;
+  const base = freshBook();
+  const groups = new Set(ACCOUNT_GROUPS.map((g) => g.key));
+  const seen = new Set<string>();
+  const firstOf = (key: string) => (seen.has(key) ? false : (seen.add(key), true));
+  const accounts: Account[] = arr(raw.accounts)
+    .filter((a) => a && isId(a.id) && typeof a.name === 'string' && firstOf(`a:${a.id}`))
+    .map((a) => ({
+      id: a.id,
+      name: str(a.name, 30) || 'Account',
+      group: groups.has(a.group) ? a.group : 'other',
+      start: Number.isSafeInteger(a.start) ? a.start : 0,
+      ...(a.hidden === true ? { hidden: true } : {}),
+      ...(Number.isInteger(a.due) && a.due >= 1 && a.due <= 31 ? { due: a.due } : {}),
+    }));
+  const ids = new Set(accounts.map((a) => a.id));
+  const cats: Category[] = arr(raw.cats)
+    .filter((c) => c && isId(c.id) && typeof c.name === 'string' && (c.kind === 'expense' || c.kind === 'income') && firstOf(`c:${c.id}`))
+    .map((c) => ({ id: c.id, name: str(c.name, 24) || 'Other', kind: c.kind, ...(c.hidden === true ? { hidden: true } : {}) }));
+  // Two entries with one id would delete or edit together: the second gets a new id.
+  const txnIds = new Set<string>();
+  const txns = arr(raw.txns)
+    .map((t) => cleanTxn(t, ids))
+    .filter((t): t is Txn => t !== null)
+    .map((t) => {
+      const out = txnIds.has(t.id) ? { ...t, id: newId() } : t;
+      txnIds.add(out.id);
+      return out;
+    });
+  const repeats: Repeat[] = arr(raw.repeats)
+    .map((r) => {
+      const t = cleanDraft(r?.t, ids);
+      if (!t || !isId(r.id) || !isDate(r.anchor) || !['day', 'week', 'month', 'year'].includes(r.every) || !firstOf(`r:${r.id}`)) return null;
+      return { id: r.id, every: r.every, anchor: r.anchor, done: Number.isInteger(r.done) && r.done > 0 ? r.done : 1, t };
+    })
+    .filter((r): r is Repeat => r !== null);
+  const saved: Saved[] = arr(raw.saved)
+    .map((s) => {
+      const t = cleanDraft(s?.t, ids);
+      return t && isId(s.id) && firstOf(`s:${s.id}`) ? { id: s.id, t } : null;
+    })
+    .filter((s): s is Saved => s !== null);
+  const budgetCats: Record<string, number> = {};
+  const rawBudget = raw.budget && typeof raw.budget === 'object' ? raw.budget : {};
+  const rawCats = rawBudget.cats && typeof rawBudget.cats === 'object' ? rawBudget.cats : {};
+  for (const [k, v] of Object.entries(rawCats)) if (isId(k) && isAmount(v)) budgetCats[k] = v;
+  const rs = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const settings: Settings = {
+    ...base.settings,
+    monthStart: Number.isInteger(rs.monthStart) && rs.monthStart >= 1 && rs.monthStart <= 28 ? rs.monthStart : 1,
+    quickAdd: typeof rs.quickAdd === 'boolean' ? rs.quickAdd : true,
+    lock: rs.lock === true,
+    hide: rs.hide === true,
+    reminder: rs.reminder === true,
+    remindAt:
+      Array.isArray(rs.remindAt) &&
+      Number.isInteger(rs.remindAt[0]) &&
+      Number.isInteger(rs.remindAt[1]) &&
+      rs.remindAt[0] >= 0 &&
+      rs.remindAt[0] < 24 &&
+      rs.remindAt[1] >= 0 &&
+      rs.remindAt[1] < 60
+        ? [rs.remindAt[0], rs.remindAt[1]]
+        : base.settings.remindAt,
+    last: rs.last && typeof rs.last === 'object' ? rs.last : {},
+    ...(rs.askedNotify === true ? { askedNotify: true } : {}),
+    ...(isId(rs.openGroup) ? { openGroup: rs.openGroup } : {}),
+  };
+  return {
+    v: 1,
+    accounts: accounts.length ? accounts : base.accounts,
+    cats: cats.length ? cats : base.cats,
+    txns,
+    budget: { ...(isAmount(rawBudget.total) ? { total: rawBudget.total } : {}), cats: budgetCats },
+    repeats,
+    saved,
+    settings,
+  };
+}
+
+// ---------------------------------------------------------------- saving
+
+let saving = false;
+let dirty = false;
+// Set when book.json exists but could not be read: nothing is written then, so
+// the file on disk is never replaced by an empty book.
+let loadFailed = false;
+export const didLoadFail = () => loadFailed;
+
+async function flush() {
+  if (!Native || loadFailed) return;
+  saving = true;
+  while (dirty) {
+    dirty = false;
+    try {
+      await Native.save(FILE, JSON.stringify(book));
+    } catch {
+      // Disk full or similar: try again with the next change.
+    }
+  }
+  saving = false;
+}
+
+function persist() {
+  dirty = true;
+  if (!saving) flush();
+}
+
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function commit(next: Book) {
+  book = next;
+  emit();
+  persist();
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNotifications, 250);
+}
+
+async function readFile(): Promise<string | null> {
+  if (!Native) return null;
+  let last: unknown;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await Native.load(FILE);
+    } catch (e) {
+      last = e;
+      await new Promise<void>((r) => setTimeout(() => r(), 300 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+export async function loadBook(): Promise<void> {
+  // The book in memory is newer than the file: never load twice.
+  if (ready) return;
+  try {
+    const text = await readFile();
+    if (text) {
+      let parsed: Book | null = null;
+      try {
+        parsed = cleanBook(JSON.parse(text));
+      } catch {
+        parsed = null;
+      }
+      if (parsed) {
+        book = parsed;
+      } else {
+        // Unreadable file: keep a copy instead of writing over it, then start fresh.
+        await Native?.save(`book-unreadable-${Date.now()}.json`, text).catch(() => {});
+        book = freshBook();
+        persist();
+      }
+    } else {
+      book = freshBook();
+      persist();
+    }
+  } catch {
+    loadFailed = true;
+    book = freshBook();
+  }
+  ready = true;
+  catchUp();
+  emit();
+  syncNotifications();
+}
+
+/** Repeating entries that came due while the app was closed. Run at start and on return. */
+export function catchUp() {
+  const { txns, repeats } = dueRepeats(book.repeats, today(), (r, date, i) => ({
+    ...r.t,
+    id: newId(),
+    date,
+    created: Date.now() + i,
+    repeat: r.id,
+  }));
+  if (txns.length) commit({ ...book, txns: [...book.txns, ...txns], repeats });
+}
+
+// ---------------------------------------------------------------- notifications
+
+export function syncNotifications() {
+  if (!Native || !ready) return;
+  const s = book.settings;
+  const now = today();
+  const p = periodAt(now, s.monthStart);
+  const np = shiftPeriod(p, 1, s.monthStart);
+  const day = totals(book.txns, now, now).expense;
+  const month = totals(book.txns, p.start, p.end).expense;
+  let lastCreated = 0;
+  for (const t of book.txns) if (t.created > lastCreated && !t.repeat) lastCreated = t.created;
+  // With the app locked, amounts stay out of the notification shade too.
+  const hide = s.hide || s.lock;
+  Native.setPrivate?.(s.lock);
+  Native.sync({
+    quickAdd: s.quickAdd,
+    title: hide ? 'Hisaab' : `Today: Rs ${plain(day)} spent`,
+    text: hide ? 'Add an entry' : `${p.label}: Rs ${plain(month)} spent`,
+    date: now,
+    periodEnd: p.end,
+    zeroTitle: hide ? 'Hisaab' : 'Today: Rs 0 spent',
+    nextText: hide ? 'Add an entry' : `${np.label}: Rs 0 spent`,
+    nextEnd: np.end,
+    lastLogged: lastCreated ? today(new Date(lastCreated)) : null,
+    reminder: s.reminder,
+    hour: s.remindAt[0],
+    minute: s.remindAt[1],
+  });
+}
+
+// ---------------------------------------------------------------- entries
+
+export function addTxn(t: Omit<Txn, 'id' | 'created'> & { id?: string }): Txn {
+  const full: Txn = { ...t, id: t.id ?? newId(), created: Date.now() };
+  const last = { ...book.settings.last };
+  if (full.kind === 'transfer') last.transfer = { account: full.account, to: full.to };
+  else if (!full.adjust) last[full.kind] = { account: full.account, cat: full.cat };
+  commit({ ...book, txns: [...book.txns, full], settings: { ...book.settings, last } });
+  return full;
+}
+
+export function updateTxn(t: Txn) {
+  commit({ ...book, txns: book.txns.map((x) => (x.id === t.id ? t : x)) });
+}
+
+export function deleteTxn(id: string): Txn | null {
+  const t = book.txns.find((x) => x.id === id) ?? null;
+  if (t) commit({ ...book, txns: book.txns.filter((x) => x.id !== id) });
+  return t;
+}
+
+/** Puts back a deleted entry (Undo). */
+export function restoreTxn(t: Txn) {
+  if (book.txns.some((x) => x.id === t.id)) return;
+  commit({ ...book, txns: [...book.txns, t] });
+}
+
+// ---------------------------------------------------------------- accounts
+
+export function saveAccount(a: Omit<Account, 'id'> & { id?: string }): Account {
+  const full: Account = { ...a, id: a.id ?? `a-${newId()}` };
+  const exists = book.accounts.some((x) => x.id === full.id);
+  commit({ ...book, accounts: exists ? book.accounts.map((x) => (x.id === full.id ? full : x)) : [...book.accounts, full] });
+  return full;
+}
+
+export const accountInUse = (id: string) =>
+  book.txns.some((t) => t.account === id || t.to === id) ||
+  book.repeats.some((r) => r.t.account === id || r.t.to === id) ||
+  book.saved.some((s) => s.t.account === id || s.t.to === id);
+
+/** Only an account with no entries can be deleted; others can be hidden. */
+export function deleteAccount(id: string): boolean {
+  const a = book.accounts.find((x) => x.id === id);
+  if (!a || accountInUse(id)) return false;
+  // Keep at least one account showing.
+  if (!a.hidden && book.accounts.filter((x) => !x.hidden && x.id !== id).length === 0) return false;
+  commit({ ...book, accounts: book.accounts.filter((a) => a.id !== id) });
+  return true;
+}
+
+export function moveAccount(id: string, dir: -1 | 1) {
+  const list = [...book.accounts];
+  const i = list.findIndex((a) => a.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  commit({ ...book, accounts: list });
+}
+
+// ---------------------------------------------------------------- categories
+
+export function saveCategory(c: Omit<Category, 'id'> & { id?: string }): Category {
+  const full: Category = { ...c, id: c.id ?? `c-${newId()}` };
+  const exists = book.cats.some((x) => x.id === full.id);
+  if (exists) {
+    commit({ ...book, cats: book.cats.map((x) => (x.id === full.id ? full : x)) });
+    return full;
+  }
+  // A new category goes before "Other" of its kind, so Other stays last.
+  const cats = [...book.cats];
+  const other = cats.findIndex((x) => x.kind === full.kind && x.name.toLowerCase() === 'other');
+  if (other >= 0) cats.splice(other, 0, full);
+  else cats.push(full);
+  commit({ ...book, cats });
+  return full;
+}
+
+export const categoryInUse = (id: string) =>
+  book.txns.some((t) => t.cat === id) || book.repeats.some((r) => r.t.cat === id) || book.saved.some((s) => s.t.cat === id);
+
+export function deleteCategory(id: string): boolean {
+  if (categoryInUse(id)) return false;
+  const cats = { ...book.budget.cats };
+  delete cats[id];
+  commit({ ...book, cats: book.cats.filter((c) => c.id !== id), budget: { ...book.budget, cats } });
+  return true;
+}
+
+export function moveCategory(id: string, dir: -1 | 1) {
+  const c = book.cats.find((x) => x.id === id);
+  if (!c) return;
+  // Move within its own kind only.
+  const same = book.cats.filter((x) => x.kind === c.kind);
+  const i = same.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= same.length) return;
+  [same[i], same[j]] = [same[j], same[i]];
+  const other = book.cats.filter((x) => x.kind !== c.kind);
+  commit({ ...book, cats: c.kind === 'expense' ? [...same, ...other] : [...other, ...same] });
+}
+
+// ---------------------------------------------------------------- budget, repeats, saved, settings
+
+export function setBudget(cat: string | 'total', amount: number | null) {
+  if (cat === 'total') {
+    const { total: _drop, ...rest } = book.budget;
+    commit({ ...book, budget: amount ? { ...rest, total: amount } : rest });
+    return;
+  }
+  const cats = { ...book.budget.cats };
+  if (amount) cats[cat] = amount;
+  else delete cats[cat];
+  commit({ ...book, budget: { ...book.budget, cats } });
+}
+
+export function addRepeat(r: Omit<Repeat, 'id'>): Repeat {
+  const full = { ...r, id: `r-${newId()}` };
+  commit({ ...book, repeats: [...book.repeats, full] });
+  return full;
+}
+
+export function stopRepeat(id: string) {
+  commit({ ...book, repeats: book.repeats.filter((r) => r.id !== id) });
+}
+
+const sameDraft = (a: Draft, b: Draft) =>
+  a.kind === b.kind && a.amount === b.amount && a.account === b.account && a.to === b.to && a.cat === b.cat && a.note === b.note;
+
+/** Returns false when the same entry is already saved. */
+export function addSaved(t: Draft): boolean {
+  if (book.saved.some((s) => sameDraft(s.t, t))) return false;
+  commit({ ...book, saved: [...book.saved, { id: `s-${newId()}`, t }] });
+  return true;
+}
+
+export function deleteSaved(id: string) {
+  commit({ ...book, saved: book.saved.filter((s) => s.id !== id) });
+}
+
+export function setSettings(patch: Partial<Settings>) {
+  commit({ ...book, settings: { ...book.settings, ...patch } });
+}
+
+/** Replaces everything with a backup. The caller has already asked. */
+export function replaceBook(next: Book) {
+  // App lock depends on this phone's screen lock, and quick add on its notification
+  // permission: keep this phone's choice for both.
+  const { lock, quickAdd } = book.settings;
+  commit({ ...next, settings: { ...next.settings, lock, quickAdd } });
+  catchUp();
+}
+
+// ---------------------------------------------------------------- today
+
+let todayNow = today();
+const dayListeners = new Set<() => void>();
+let dayTimer: ReturnType<typeof setTimeout> | null = null;
+
+function checkDay() {
+  const t = today();
+  if (t !== todayNow) {
+    todayNow = t;
+    dayListeners.forEach((l) => l());
+    catchUp();
+    syncNotifications();
+  }
+  if (dayTimer) clearTimeout(dayTimer);
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+  dayTimer = setTimeout(checkDay, next.getTime() - now.getTime());
+}
+
+AppState.addEventListener('change', (s) => {
+  if (s === 'active') checkDay();
+});
+
+/** Today's date. It moves on at midnight and when the app comes back, so a screen left open never shows yesterday. */
+export function useToday(): string {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const l = () => force((n) => n + 1);
+    dayListeners.add(l);
+    if (!dayTimer) checkDay();
+    return () => {
+      dayListeners.delete(l);
+    };
+  }, []);
+  return todayNow;
+}
+
+/**
+ * Quick add is on for a new install, but Android 13+ shows nothing until the app
+ * may post notifications. Ask once; if refused, show the switch as off.
+ */
+export async function askForQuickAddOnce() {
+  if (!Native || !book.settings.quickAdd || book.settings.askedNotify) return;
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return;
+  if (await Native.notificationsAllowed()) return;
+  const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => null);
+  const ok = r === PermissionsAndroid.RESULTS.GRANTED;
+  setSettings({ askedNotify: true, ...(ok ? {} : { quickAdd: false }) });
+}
+
+/**
+ * Where to open next time: inside the last group if that is where the person was,
+ * on Activity if they were on their own money. Only writes when it changes.
+ */
+export function rememberGroup(gid: string | null) {
+  const cur = book.settings.openGroup ?? null;
+  if (cur === gid || !ready) return;
+  const settings = { ...book.settings };
+  if (gid) settings.openGroup = gid;
+  else delete settings.openGroup;
+  commit({ ...book, settings });
+}

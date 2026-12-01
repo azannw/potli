@@ -88,3 +88,6 @@ tools/shots/
 
 # Your own settings (see src/config.example.ts)
 src/config.ts
+
+# Python cache from the tools
+__pycache__/

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView } from 'react-native';
-import { Card, Header, Row, Screen, T } from '../ui';
 import { C } from '../theme';
+import { Nav, Row, Screen, T } from '../ui';
 import { claimMember, currentUid, useGroup } from '../data';
 import type { Member } from '../money';
 import type { Props } from '../nav';
@@ -16,7 +16,7 @@ export default function Who({ navigation, route }: Props<'Who'>) {
     setBusy(m.id);
     try {
       await claimMember(gid, m.id);
-      navigation.reset({ index: 1, routes: [{ name: 'Home' }, { name: 'Group', params: { gid } }] });
+      navigation.reset({ index: 1, routes: [{ name: 'Main', params: { tab: 'groups' } }, { name: 'Group', params: { gid } }] });
     } catch {
       setBusy(null);
       Alert.alert('Could not join', 'Check your internet and try again.');
@@ -34,23 +34,29 @@ export default function Who({ navigation, route }: Props<'Who'>) {
     }
   };
 
+  const list = group?.members ?? [];
+
   return (
     <Screen>
-      <Header onBack={() => navigation.goBack()} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
-        <T v="h1" style={{ paddingHorizontal: 4 }}>
-          Which one are you?
-        </T>
-        <Card style={{ marginTop: 20 }}>
-          {(group?.members ?? []).map((m, i, all) => (
-            <Row key={m.id} last={i === all.length - 1} onPress={busy ? undefined : () => pick(m)} chevron={!busy && !m.uid}>
-              <T v="bodyMedium" style={{ flex: 1, fontSize: 17, color: m.uid ? C.mute : C.fg }}>
-                {m.name}
-              </T>
-              {busy === m.id ? <ActivityIndicator color={C.fg} /> : m.uid ? <T v="meta">joined</T> : null}
-            </Row>
-          ))}
-        </Card>
+      <Nav back={() => navigation.goBack()} title="Which one are you?" sub={group?.name} />
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+        {!group ? <ActivityIndicator color={C.fg3} style={{ marginTop: 24 }} /> : null}
+        {list.map((m, i) => (
+          <Row
+            key={m.id}
+            title={m.name}
+            sub={m.uid ? 'Joined on another phone. Tap if this is you.' : undefined}
+            onPress={busy ? undefined : () => pick(m)}
+            chevron={!busy}
+            right={busy === m.id ? <ActivityIndicator color={C.fg} /> : null}
+            last={i === list.length - 1}
+          />
+        ))}
+        {group ? (
+          <T v="label" style={{ padding: 16 }}>
+            Not on the list? Ask someone in the group to add you, then come back.
+          </T>
+        ) : null}
       </ScrollView>
     </Screen>
   );

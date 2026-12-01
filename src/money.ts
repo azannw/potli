@@ -120,6 +120,7 @@ export function computeSplit(
   people: string[],
   values: Record<string, number>,
 ): SplitResult {
+  people = [...new Set(people)]; // one share per person, even if a list repeats someone
   if (total <= 0) return { owed: {}, ok: false, status: '' };
   if (people.length === 0) return { owed: {}, ok: false, status: 'Pick who it was for' };
 
@@ -216,4 +217,19 @@ export function dayLabel(iso: string, today = isoDay(new Date())): string {
 
 export function monthName(iso: string): string {
   return MONTHS_LONG[Number(iso.slice(5, 7)) - 1];
+}
+
+/** Typing an amount that may start with a minus: "-20000" stays negative. */
+export function typingSigned(text: string): string {
+  const neg = /^\s*[-\u2212]/.test(text);
+  const rest = typingAmount(text.replace(/[-\u2212]/g, ''));
+  return neg ? `-${rest}` : rest;
+}
+
+/** "-20,000.50" -> paisa, keeping the sign; null if not an amount. */
+export function parseSigned(text: string): number | null {
+  const t = text.trim();
+  const neg = t.startsWith('-');
+  const v = parseRupees(neg ? t.slice(1) : t);
+  return v === null ? null : neg ? -v : v;
 }

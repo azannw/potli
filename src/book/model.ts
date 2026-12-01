@@ -1,0 +1,190 @@
+// Your own money: accounts, categories and entries. Kept on the phone only
+// (src/book/store.ts), never in Firebase. Amounts are integer paisa.
+
+export type Kind = 'expense' | 'income' | 'transfer';
+export type CatKind = 'expense' | 'income';
+export type AccountGroup = 'cash' | 'bank' | 'card' | 'savings' | 'other';
+
+export const ACCOUNT_GROUPS: Array<{ key: AccountGroup; name: string }> = [
+  { key: 'cash', name: 'Cash and wallets' },
+  { key: 'bank', name: 'Bank' },
+  { key: 'card', name: 'Cards' },
+  { key: 'savings', name: 'Savings' },
+  { key: 'other', name: 'Other' },
+];
+
+export interface Account {
+  id: string;
+  name: string;
+  group: AccountGroup;
+  /** Balance when the account was added. Entries move it from there. */
+  start: number;
+  hidden?: boolean;
+  /** Cards: day of the month the bill is due. */
+  due?: number;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  kind: CatKind;
+  hidden?: boolean;
+}
+
+/** An expense you paid and split with a group: the account pays `amount`, your spending is `share`. */
+export interface SplitLink {
+  gid: string;
+  eid: string;
+  group: string;
+  share: number;
+}
+
+export interface Txn {
+  id: string;
+  kind: Kind;
+  /** Always > 0. For a split, the whole bill. */
+  amount: number;
+  /** YYYY-MM-DD */
+  date: string;
+  /** From-account for expense and transfer, to-account for income. */
+  account: string;
+  /** Transfer only: the receiving account. */
+  to?: string;
+  cat?: string;
+  note: string;
+  /** ms, for the order within a day. */
+  created: number;
+  split?: SplitLink;
+  /** Recorded from a group payment (Pay screen): that payment. */
+  pay?: { gid: string; eid: string; group: string };
+  /** Made by a repeating rule. */
+  repeat?: string;
+  /** "Adjust balance": moves the account, not counted as spending or income. */
+  adjust?: boolean;
+}
+
+/** What an entry needs, without date and id: used by repeating and saved entries. */
+export interface Draft {
+  kind: Kind;
+  amount: number;
+  account: string;
+  to?: string;
+  cat?: string;
+  note: string;
+}
+
+export type Every = 'day' | 'week' | 'month' | 'year';
+export const EVERY: Array<{ key: Every; name: string }> = [
+  { key: 'day', name: 'Every day' },
+  { key: 'week', name: 'Every week' },
+  { key: 'month', name: 'Every month' },
+  { key: 'year', name: 'Every year' },
+];
+
+export interface Repeat {
+  id: string;
+  every: Every;
+  /** Date of the first entry; later dates count from it, so the 31st stays the month's end. */
+  anchor: string;
+  /** Entries made so far, including the first. */
+  done: number;
+  t: Draft;
+}
+
+export interface Saved {
+  id: string;
+  t: Draft;
+}
+
+export interface Settings {
+  /** 1-28: the day your month starts, for salary on the 25th and so on. */
+  monthStart: number;
+  quickAdd: boolean;
+  lock: boolean;
+  hide: boolean;
+  reminder: boolean;
+  remindAt: [number, number];
+  /** Asked for the notification permission once (Android 13+). */
+  askedNotify?: boolean;
+  /** The group that was open when the app was last used; the app opens there next time. */
+  openGroup?: string;
+  /** Last used, so the next entry starts there. */
+  last: {
+    expense?: { account: string; cat?: string };
+    income?: { account: string; cat?: string };
+    transfer?: { account: string; to?: string };
+  };
+}
+
+export interface Budget {
+  /** Whole month, optional. */
+  total?: number;
+  cats: Record<string, number>;
+}
+
+export interface Book {
+  v: 1;
+  accounts: Account[];
+  cats: Category[];
+  txns: Txn[];
+  budget: Budget;
+  repeats: Repeat[];
+  saved: Saved[];
+  settings: Settings;
+}
+
+const EXPENSE_CATS = [
+  'Food',
+  'Groceries',
+  'Transport',
+  'Bills',
+  'Rent',
+  'Shopping',
+  'Health',
+  'Mobile',
+  'Education',
+  'Family',
+  'Gifts',
+  'Fuel',
+  'Travel',
+  'Other',
+];
+const INCOME_CATS = ['Salary', 'Freelance', 'Allowance', 'Gift', 'Refund', 'Other'];
+
+export function freshBook(): Book {
+  return {
+    v: 1,
+    accounts: [
+      { id: 'a-cash', name: 'Cash', group: 'cash', start: 0 },
+      { id: 'a-bank', name: 'Bank', group: 'bank', start: 0 },
+    ],
+    cats: [
+      ...EXPENSE_CATS.map((name, i) => ({ id: `e${i}`, name, kind: 'expense' as const })),
+      ...INCOME_CATS.map((name, i) => ({ id: `i${i}`, name, kind: 'income' as const })),
+    ],
+    txns: [],
+    budget: { cats: {} },
+    repeats: [],
+    saved: [],
+    settings: {
+      monthStart: 1,
+      quickAdd: true,
+      lock: false,
+      hide: false,
+      reminder: false,
+      remindAt: [21, 30],
+      last: {},
+    },
+  };
+}
+
+declare const crypto: { getRandomValues<T extends ArrayBufferView>(a: T): T };
+
+/** 12 random base-36 characters. */
+export function newId(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (const b of bytes) out += (b % 36).toString(36);
+  return out;
+}

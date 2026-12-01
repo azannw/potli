@@ -13,7 +13,6 @@ import {
   getDoc,
   setDoc,
   updateDoc,
-  addDoc,
   deleteDoc,
   serverTimestamp,
   arrayUnion,
@@ -111,16 +110,25 @@ export function useUid(): { uid: string | null; error: string | null } {
   const [uid, setUid] = useState<string | null>(getAuth().currentUser?.uid ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    return onAuthStateChanged(getAuth(), (user) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // Offline on the very first start: keep trying quietly. Your own money works meanwhile.
+    const attempt = () =>
+      signInAnonymously(getAuth()).catch(() => {
+        setError('Groups need the internet the first time. Your own accounts work offline.');
+        retry = setTimeout(attempt, 8000);
+      });
+    const stop = onAuthStateChanged(getAuth(), (user) => {
       if (user) {
         setUid(user.uid);
         setError(null);
       } else {
-        signInAnonymously(getAuth()).catch(() =>
-          setError('Connect to the internet once to set up the app. After that it works offline too.'),
-        );
+        attempt();
       }
     });
+    return () => {
+      stop();
+      if (retry) clearTimeout(retry);
+    };
   }, []);
   return { uid, error };
 }
@@ -261,20 +269,52 @@ export function useEntries(gid: string): { entries: Entry[]; loading: boolean } 
   return { entries, loading };
 }
 
-type NewEntry = Omit<ExpenseEntry, 'id' | 'createdAt'> | Omit<PaymentEntry, 'id' | 'createdAt'>;
 
-export function saveEntry(gid: string, entry: NewEntry, id?: string): void {
+
+export type NewEntry = Omit<ExpenseEntry, 'id' | 'createdAt'> | Omit<PaymentEntry, 'id' | 'createdAt'>;
+
+/** Saves an expense or payment and returns its id (known at once, even offline). */
+export function saveEntry(gid: string, entry: NewEntry, id?: string): string {
   const { note, ...rest } = entry;
   const data: Record<string, unknown> = { ...rest, note: note?.trim() ?? '', updatedAt: serverTimestamp(), updatedBy: currentUid() };
   if (id) {
     updateDoc(doc(db(), 'groups', gid, 'entries', id), data).catch(() => {});
-  } else {
-    addDoc(collection(db(), 'groups', gid, 'entries'), { ...data, createdAt: serverTimestamp(), createdBy: currentUid() }).catch(() => {});
+    return id;
   }
+  const ref = doc(collection(db(), 'groups', gid, 'entries'));
+  setDoc(ref, { ...data, createdAt: serverTimestamp(), createdBy: currentUid() }).catch(() => {});
+  return ref.id;
+}
+
+/** Changes only the given fields of an entry, for example a payment's amount and date. */
+export function patchEntry(gid: string, id: string, fields: Record<string, unknown>): void {
+  updateDoc(doc(db(), 'groups', gid, 'entries', id), { ...fields, updatedAt: serverTimestamp(), updatedBy: currentUid() }).catch(() => {});
 }
 
 export function removeEntry(gid: string, id: string): void {
   deleteDoc(doc(db(), 'groups', gid, 'entries', id)).catch(() => {});
+}
+
+export type EntryState = { entry: Entry | null; state: 'loading' | 'found' | 'missing' };
+
+/**
+ * One entry, with whether it is still loading. "missing" also covers a refused
+ * read (no longer in the group) and an offline phone without a cached copy.
+ */
+export function useEntryState(gid: string, id?: string): EntryState {
+  const [st, setSt] = useState<EntryState>({ entry: null, state: id ? 'loading' : 'missing' });
+  useEffect(() => {
+    if (!id) return;
+    return onSnapshot(
+      doc(db(), 'groups', gid, 'entries', id),
+      (snap) => {
+        if (snap.exists()) setSt({ entry: toEntry(snap.id, snap.data()), state: 'found' });
+        else setSt({ entry: null, state: 'missing' });
+      },
+      () => setSt({ entry: null, state: 'missing' }),
+    );
+  }, [gid, id]);
+  return st;
 }
 
 export function useEntry(gid: string, id?: string): Entry | null {

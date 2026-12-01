@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
-import { Bottom, Button, Card, Header, IconButton, Input, People, Person, Screen, Segmented, T } from '../ui';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { C, F } from '../theme';
+import { Box, Choices, Field, Item, Label, Nav, Screen, Sheet, T, TextAction } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { addDays, computeSplit, dayLabel, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
+import { computeSplit, dayLabel, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
+import { DateSheet, parseTyped, PeopleRows } from '../parts';
+import { useBook } from '../book/store';
 import type { Props } from '../nav';
 
 export default function Expense({ navigation, route }: Props<'Expense'>) {
@@ -11,33 +13,43 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   const group = useGroup(gid);
   const existing = useEntry(gid, id);
   const uid = currentUid();
+  const book = useBook();
+  const saving = useRef(false);
+  // Split from your own entry: open it there, so your account and share change with it.
+  const mine = id ? book.txns.find((t) => t.split?.gid === gid && t.split.eid === id) : undefined;
+  useEffect(() => {
+    if (mine) navigation.replace('Add', { id: mine.id });
+  }, [mine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const members = useMemo(() => group?.members ?? [], [group]);
   const me = members.find((m) => m.uid === uid);
   // You first, then everyone else in the group's order.
-  const people = useMemo(() => (me ? [me, ...members.filter((m) => m.id !== me.id)] : members), [me, members]);
-  const label = (mid: string, name: string) => (mid === me?.id ? 'You' : name);
+  const people = useMemo(
+    () => (me ? [me, ...members.filter((m) => m.id !== me.id)] : members).map((m) => ({ id: m.id, name: m.id === me?.id ? 'You' : m.name })),
+    [me, members],
+  );
 
   const [amountText, setAmountText] = useState('');
   const [title, setTitle] = useState('');
   const [paidBy, setPaidBy] = useState<string | null>(null);
   const [forIds, setForIds] = useState<string[] | null>(null); // null until chosen: everyone
   const [mode, setMode] = useState<SplitMode>('equal');
-  const [custom, setCustom] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
   const [date, setDate] = useState(isoDay(new Date()));
   const [loaded, setLoaded] = useState(!id);
+  const [sheet, setSheet] = useState<null | 'paid' | 'date'>(null);
 
   useEffect(() => {
     if (loaded || !existing || existing.type !== 'expense') return;
-    setAmountText(plain(existing.amount));
+    setAmountText(plain(existing.amount).replace(/,/g, ''));
     setTitle(existing.title);
     setPaidBy(existing.paidBy);
     setForIds(Object.keys(existing.owed).filter((k) => existing.mode === 'exact' || existing.owed[k] > 0));
     setMode(existing.mode);
     if (existing.mode === 'exact') {
-      const typed: Record<string, string> = {};
-      Object.entries(existing.owed).forEach(([k, v]) => (typed[k] = v ? plain(v) : ''));
-      setCustom(typed);
+      const t: Record<string, string> = {};
+      Object.entries(existing.owed).forEach(([k, v]) => (t[k] = v ? plain(v).replace(/,/g, '') : ''));
+      setTyped(t);
     }
     setNote(existing.note ?? '');
     setDate(existing.date);
@@ -47,20 +59,11 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   const total = parseRupees(amountText) ?? 0;
   const payer = paidBy ?? me?.id ?? people[0]?.id ?? null;
   const chosen = people.map((p) => p.id).filter((mid) => (forIds ? forIds.includes(mid) : true));
+  const parsed = parseTyped(chosen, typed);
+  const split = computeSplit(total, mode, chosen, mode === 'exact' ? parsed.values : {});
+  const canSave = loaded && total > 0 && !!title.trim() && !!payer && split.ok && parsed.ok;
 
-  const typed: Record<string, number> = {};
-  let typedOk = true;
-  if (mode === 'exact') {
-    chosen.forEach((mid) => {
-      const v = (custom[mid] ?? '').trim() === '' ? 0 : parseRupees(custom[mid]);
-      if (v === null) typedOk = false;
-      typed[mid] = v ?? 0;
-    });
-  }
-  const split = computeSplit(total, mode, chosen, typed);
-  const canSave = loaded && total > 0 && !!title.trim() && !!payer && split.ok && typedOk;
-
-  const toggleFor = (mid: string) => {
+  const toggle = (mid: string) => {
     const list = forIds ?? people.map((p) => p.id);
     setForIds(list.includes(mid) ? list.filter((x) => x !== mid) : [...list, mid]);
   };
@@ -70,14 +73,15 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
       // Start from the equal split, so only the amounts that differ need typing.
       const even = computeSplit(total, 'equal', chosen, {}).owed;
       const start: Record<string, string> = {};
-      chosen.forEach((mid) => (start[mid] = plain(even[mid] ?? 0)));
-      setCustom(start);
+      chosen.forEach((mid) => (start[mid] = plain(even[mid] ?? 0).replace(/,/g, '')));
+      setTyped(start);
     }
     setMode(m);
   };
 
   const save = () => {
-    if (!canSave || !payer) return;
+    if (!canSave || !payer || saving.current) return;
+    saving.current = true;
     saveEntry(
       gid,
       {
@@ -109,141 +113,86 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
       },
     ]);
 
+  const payerName = people.find((p) => p.id === payer)?.name ?? 'Choose';
+
   return (
     <Screen>
+      <Nav
+        left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
+        title={id ? 'Edit expense' : 'New expense'}
+        sub={group?.name}
+        right={[{ label: 'Save', strong: true, disabled: !canSave, onPress: save }]}
+      />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Header
-          onBack={() => navigation.goBack()}
-          closeIcon
-          right={id ? <IconButton name="trash" label="Delete expense" onPress={remove} color={C.danger} /> : null}
-        />
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <T v="title" style={{ fontSize: 24, color: C.mute, fontFamily: F.medium }}>
-              Rs
-            </T>
-            <Input
-              big
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
+            <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
+            <TextInput
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
+              placeholderTextColor={C.fg3}
               keyboardType="decimal-pad"
               autoFocus={!id}
+              selectionColor={C.fg2}
+              cursorColor={C.fg}
+              maxFontSizeMultiplier={1.15}
               accessibilityLabel="Amount in rupees"
-              style={{ flex: 1 }}
+              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, color: C.fg, padding: 0 }}
             />
           </View>
-
-          <Input
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Expense name"
-            maxLength={60}
-            accessibilityLabel="Expense name"
-            style={{ marginTop: 8 }}
-          />
-
-          <T v="label" style={{ paddingTop: 24, paddingBottom: 12 }}>
-            Paid by
-          </T>
-          <People>
-            {people.map((p) => (
-              <Person key={p.id} name={label(p.id, p.name)} on={payer === p.id} onPress={() => setPaidBy(p.id)} />
-            ))}
-          </People>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 26, paddingBottom: 12 }}>
-            <T v="label">For</T>
-            <View style={{ width: 196 }}>
-              <Segmented
-                options={[
-                  { key: 'equal', label: 'Equally', a11y: 'Split equally' },
-                  { key: 'exact', label: 'Custom', a11y: 'Type each amount' },
-                ]}
-                value={mode}
-                onChange={switchMode}
-              />
-            </View>
+          <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+            <Field value={title} onChangeText={setTitle} placeholder="What was it, for example Groceries" maxLength={60} accessibilityLabel="Expense name" />
           </View>
-          <People>
-            {people.map((p) => {
-              const on = chosen.includes(p.id);
-              return (
-                <Person
-                  key={p.id}
-                  name={label(p.id, p.name)}
-                  on={on}
-                  onPress={() => toggleFor(p.id)}
-                  sub={mode === 'equal' && on && total > 0 ? plain(split.owed[p.id] ?? 0) : ''}
-                />
-              );
-            })}
-          </People>
-
-          {mode === 'exact' && chosen.length ? (
-            <Card style={{ marginTop: 16 }}>
-              {chosen.map((mid, i) => {
-                const p = people.find((x) => x.id === mid)!;
-                return (
-                  <View
-                    key={mid}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      minHeight: 54,
-                      borderBottomWidth: i === chosen.length - 1 ? 0 : 1,
-                      borderBottomColor: C.line,
-                    }}>
-                    <T v="bodyMedium" style={{ flex: 1 }} numberOfLines={1}>
-                      {label(p.id, p.name)}
-                    </T>
-                    <T v="body" style={{ color: C.mute, marginRight: 6 }}>
-                      Rs
-                    </T>
-                    <Input
-                      value={custom[mid] ?? ''}
-                      onChangeText={(t) => setCustom((c) => ({ ...c, [mid]: typingAmount(t) }))}
-                      placeholder="0"
-                      keyboardType="decimal-pad"
-                      accessibilityLabel={`${label(p.id, p.name)} pays`}
-                      style={{ width: 120, height: 40, textAlign: 'right', backgroundColor: C.card2, paddingHorizontal: 12 }}
-                    />
-                  </View>
-                );
-              })}
-            </Card>
-          ) : null}
-
-          {split.status && total > 0 ? (
-            <T v="meta" style={{ paddingTop: 10, color: split.status.endsWith('too much') ? C.danger : C.mute }}>
-              {split.status}
-            </T>
-          ) : null}
-
-          <Input
-            value={note}
-            onChangeText={setNote}
-            placeholder="Note (optional)"
-            maxLength={200}
-            accessibilityLabel="Note"
-            style={{ marginTop: 24 }}
+          <Box style={{ marginTop: 16 }}>
+            <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
+            <Item label="Date" value={dayLabel(date)} chevron onPress={() => setSheet('date')} />
+          </Box>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 16 }}>
+            <Label>For</Label>
+            {split.status && total > 0 ? (
+              <T v="sub" style={{ paddingTop: 20, paddingBottom: 8, color: split.status.endsWith('too much') ? C.warn : C.fg2 }}>
+                {split.status}
+              </T>
+            ) : null}
+          </View>
+          <PeopleRows
+            people={people}
+            chosen={chosen}
+            onToggle={toggle}
+            mode={mode}
+            onMode={switchMode}
+            owed={split.owed}
+            typed={typed}
+            onType={(mid, t) => setTyped((c) => ({ ...c, [mid]: t }))}
           />
-
-          <Card style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, marginTop: 10 }}>
-            <T v="body" style={{ flex: 1, color: C.mute, fontSize: 15 }}>
-              Date
-            </T>
-            <IconButton name="back" label="Day before" onPress={() => setDate(addDays(date, -1))} />
-            <T v="bodyMedium" style={{ minWidth: 92, textAlign: 'center' }}>
-              {dayLabel(date)}
-            </T>
-            <IconButton name="chevron" label="Day after" onPress={() => setDate(addDays(date, 1))} />
-          </Card>
+          <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
+            <Field value={note} onChangeText={setNote} placeholder="Note (optional)" maxLength={200} accessibilityLabel="Note" />
+          </View>
+          {id ? <TextAction label="Delete expense" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} /> : null}
         </ScrollView>
-        <Bottom>
-          <Button label="Save" onPress={save} disabled={!canSave} />
-        </Bottom>
       </KeyboardAvoidingView>
+      <Sheet open={sheet === 'paid'} onClose={() => setSheet(null)} title="Paid by">
+        <ScrollView style={{ maxHeight: 440 }}>
+          <Choices
+            items={people.map((p) => ({ key: p.id, label: p.name }))}
+            value={payer ?? undefined}
+            onPick={(k) => {
+              setPaidBy(k);
+              setSheet(null);
+            }}
+          />
+        </ScrollView>
+      </Sheet>
+      <DateSheet
+        open={sheet === 'date'}
+        value={date}
+        onClose={() => setSheet(null)}
+        onPick={(d) => {
+          setDate(d);
+          setSheet(null);
+        }}
+      />
     </Screen>
   );
 }

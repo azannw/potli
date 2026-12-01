@@ -1,0 +1,220 @@
+import React, { useState } from 'react';
+import { Alert, PermissionsAndroid, Platform, Pressable, ScrollView, View } from 'react-native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { C, F } from '../../theme';
+import { Box, Choices, Item, Nav, Screen, Sheet, Switch, T, toast } from '../../ui';
+import { cleanBook, getBook, Native, replaceBook, setSettings, useBook } from '../../book/store';
+import { buildXlsx } from '../../book/export';
+import { shortDate, sortTxns, today } from '../../book/calc';
+import type { Stack } from '../../nav';
+
+const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
+
+export function timeLabel([h, m]: [number, number]) {
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+const TIMES: Array<[number, number]> = [];
+for (let h = 18; h <= 23; h++) for (const m of [0, 30]) TIMES.push([h, m]);
+
+/** Android 13+ asks once; returns whether the app may post notifications. */
+async function allowNotifications(): Promise<boolean> {
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (r !== PermissionsAndroid.RESULTS.GRANTED) {
+      const ok = (await Native?.notificationsAllowed()) ?? false;
+      if (!ok) {
+        Alert.alert('Notifications are off', 'Turn on notifications for Hisaab in the phone settings.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Settings', onPress: () => Native?.openNotificationSettings() },
+        ]);
+      }
+      return ok;
+    }
+    return true;
+  }
+  const ok = (await Native?.notificationsAllowed()) ?? true;
+  if (!ok) {
+    Alert.alert('Notifications are off', 'Turn on notifications for Hisaab in the phone settings.', [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Settings', onPress: () => Native?.openNotificationSettings() },
+    ]);
+  }
+  return ok;
+}
+
+export default function More({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
+  const book = useBook();
+  const s = book.settings;
+  const [sheet, setSheet] = useState<null | 'reminder' | 'start'>(null);
+
+  const toggleQuick = async (on: boolean) => {
+    if (on && !(await allowNotifications())) return;
+    setSettings({ quickAdd: on });
+  };
+
+  const toggleLock = async (on: boolean) => {
+    if (!Native) return;
+    if (on && !(await Native.canLock())) {
+      Alert.alert('No screen lock on this phone', 'Set a fingerprint, face or PIN in the phone settings first.');
+      return;
+    }
+    const ok = await Native.unlock(on ? 'Turn on app lock' : 'Turn off app lock');
+    if (ok) setSettings({ lock: on });
+  };
+
+  const backup = async () => {
+    try {
+      const ok = await Native?.saveAs(`hisaab-backup-${today()}.json`, 'application/json', JSON.stringify(getBook()));
+      if (ok) toast('Backup saved');
+    } catch {
+      toast('Could not save the backup');
+    }
+  };
+
+  const restore = async () => {
+    let text: string | null = null;
+    try {
+      text = (await Native?.openText()) ?? null;
+    } catch {
+      toast('Could not open that file');
+      return;
+    }
+    if (!text) return;
+    let next = null;
+    try {
+      next = cleanBook(JSON.parse(text));
+    } catch {
+      next = null;
+    }
+    if (!next) {
+      Alert.alert('Not a Hisaab backup', 'Pick a file made with Back up.');
+      return;
+    }
+    const list = sortTxns(next.txns);
+    const span = list.length ? ` from ${shortDate(list[list.length - 1].date)} to ${shortDate(list[0].date)}` : '';
+    const restored = next;
+    Alert.alert(
+      'Replace everything on this phone?',
+      `The backup has ${list.length} ${list.length === 1 ? 'entry' : 'entries'}${span} and ${restored.accounts.length} accounts. Entries on this phone now are replaced. Groups are not touched.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Replace',
+          style: 'destructive',
+          onPress: () => {
+            replaceBook(restored);
+            toast('Backup restored');
+          },
+        },
+      ],
+    );
+  };
+
+  const exportXlsx = async () => {
+    if (!getBook().txns.length) {
+      toast('No entries to export yet');
+      return;
+    }
+    try {
+      const ok = await Native?.saveZipAs(
+        `hisaab-${today()}.xlsx`,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buildXlsx(getBook()),
+      );
+      if (ok) toast('Excel file saved');
+    } catch {
+      toast('Could not save the file');
+    }
+  };
+
+  return (
+    <Screen>
+      <Nav root title="More" />
+      <ScrollView contentContainerStyle={{ paddingTop: 4, paddingBottom: 32, gap: 14 }}>
+        <Box>
+          <Item label="Categories" strong chevron onPress={() => navigation.navigate('Categories')} />
+          <Item label="Budget" strong chevron onPress={() => navigation.navigate('Budget')} />
+          <Item label="Repeating and saved" strong chevron onPress={() => navigation.navigate('Repeats')} />
+        </Box>
+        <Box>
+          <Item
+            label="Quick add in notifications"
+            onPress={() => toggleQuick(!s.quickAdd)}
+            right={<Switch on={s.quickAdd} onChange={toggleQuick} a11y="Quick add in notifications" />}
+          />
+          <Item label="Daily reminder" value={s.reminder ? timeLabel(s.remindAt) : 'Off'} chevron onPress={() => setSheet('reminder')} />
+          <Item label="Month starts on" value={ord(s.monthStart)} chevron onPress={() => setSheet('start')} />
+          <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />
+          <Item
+            label="Hide amounts"
+            onPress={() => setSettings({ hide: !s.hide })}
+            right={<Switch on={s.hide} onChange={(v) => setSettings({ hide: v })} a11y="Hide amounts" />}
+          />
+        </Box>
+        <Box>
+          <Item label="Back up" strong chevron onPress={backup} />
+          <Item label="Restore" strong chevron onPress={restore} />
+          <Item label="Export to Excel" strong chevron onPress={exportXlsx} />
+        </Box>
+        <T v="label" style={{ paddingHorizontal: 16, lineHeight: 18 }}>
+          Your accounts and entries stay on this phone. Only groups use the internet. Back up now and then: uninstalling the app deletes
+          what is on the phone.
+        </T>
+      </ScrollView>
+
+      <Sheet open={sheet === 'reminder'} onClose={() => setSheet(null)} title="Daily reminder">
+        <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 6, lineHeight: 18 }}>
+          Only on days you have added nothing.
+        </T>
+        <ScrollView style={{ maxHeight: 420 }}>
+          <Choices
+            items={[
+              { key: 'off', label: 'Off' },
+              ...TIMES.map((t) => ({ key: `${t[0]}:${t[1]}`, label: timeLabel(t) })),
+            ]}
+            value={s.reminder ? `${s.remindAt[0]}:${s.remindAt[1]}` : 'off'}
+            onPick={async (k) => {
+              setSheet(null);
+              if (k === 'off') {
+                setSettings({ reminder: false });
+                return;
+              }
+              if (!(await allowNotifications())) return;
+              const [h, m] = String(k).split(':').map(Number);
+              setSettings({ reminder: true, remindAt: [h, m] });
+            }}
+          />
+        </ScrollView>
+      </Sheet>
+
+      <Sheet open={sheet === 'start'} onClose={() => setSheet(null)} title="Month starts on">
+        <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 10, lineHeight: 18 }}>
+          For a salary on the 25th, pick the 25th: the month then runs from the 25th to the 24th.
+        </T>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 9, paddingBottom: 4 }}>
+          {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => {
+            const on = d === s.monthStart;
+            return (
+              <View key={d} style={{ width: `${100 / 7}%`, padding: 3 }}>
+                <Pressable
+                  onPress={() => {
+                    setSettings({ monthStart: d });
+                    setSheet(null);
+                  }}
+                  accessibilityLabel={ord(d)}
+                  style={({ pressed }) => [
+                    { height: 42, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.fg : C.s2 },
+                    pressed && !on && { backgroundColor: C.line2 },
+                  ]}>
+                  <T style={{ fontSize: 15, color: on ? C.on : C.fg, fontFamily: on ? F.semibold : F.regular }}>{d}</T>
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      </Sheet>
+    </Screen>
+  );
+}

@@ -1,9 +1,6 @@
 package com.azannw.split
 
 import android.app.Application
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.os.Build
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -17,8 +14,7 @@ class MainApplication : Application(), ReactApplication {
       context = applicationContext,
       packageList =
         PackageList(this).packages.apply {
-          // Packages that cannot be autolinked yet can be added manually here, for example:
-          // add(MyReactNativePackage())
+          add(HisaabPackage())
         },
     )
   }
@@ -26,10 +22,7 @@ class MainApplication : Application(), ReactApplication {
   override fun onCreate() {
     super.onCreate()
     loadReactNative(this)
-    // Reminders arrive on this channel (the Worker sends channel_id "reminders").
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val channel = NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH)
-      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
+    // "reminders" is the channel the Worker sends group reminders on.
+    Notifier.channels(this)
   }
 }

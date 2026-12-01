@@ -1,0 +1,146 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { SectionList, View } from 'react-native';
+import { C } from '../theme';
+import { Big, Empty, Field, Head, Line, Nav, Screen, Sheet, T, TextAction, toast } from '../ui';
+import { addTxn, saveAccount, useBook } from '../book/store';
+import { balances, effectOn, periodAt, shiftPeriod, sortTxns, today } from '../book/calc';
+import { MINUS, TxnRow, useFmt } from '../parts';
+import { parseSigned, plain, typingSigned } from '../money';
+import type { Txn } from '../book/model';
+import type { Props } from '../nav';
+
+export default function Account({ navigation, route }: Props<'Account'>) {
+  const { id } = route.params;
+  const book = useBook();
+  const { f, hide } = useFmt();
+  const a = book.accounts.find((x) => x.id === id);
+  const [width, setWidth] = useState(0);
+  const [adjust, setAdjust] = useState(false);
+  const [real, setReal] = useState('');
+  const startDay = book.settings.monthStart;
+  const now = today();
+
+  useEffect(() => {
+    if (!a) navigation.goBack();
+  }, [a, navigation]);
+
+  const bal = useMemo(() => balances(book)[id] ?? 0, [book, id]);
+  const cur = periodAt(now, startDay);
+  const six = useMemo(() => [-5, -4, -3, -2, -1, 0].map((n) => shiftPeriod(cur, n, startDay)), [cur.start, startDay]); // eslint-disable-line react-hooks/exhaustive-deps
+  const line = useMemo(() => six.map((q) => balances(book, q.end)[id] ?? 0), [six, book, id]);
+
+  const sections = useMemo(() => {
+    const mine = sortTxns(book.txns.filter((t) => t.account === id || t.to === id));
+    const out: Array<{ key: string; title: string; inSum: number; outSum: number; data: Txn[] }> = [];
+    for (const t of mine) {
+      const q = periodAt(t.date, startDay);
+      let sec = out[out.length - 1];
+      if (!sec || sec.key !== q.start) {
+        sec = { key: q.start, title: `${q.label} ${q.year}`, inSum: 0, outSum: 0, data: [] };
+        out.push(sec);
+      }
+      const v = effectOn(t, id);
+      if (v > 0) sec.inSum += v;
+      else sec.outSum -= v;
+      sec.data.push(t);
+    }
+    return out;
+  }, [book.txns, id, startDay]);
+
+  if (!a) return <Screen />;
+
+  const money = (v: number) => (hide ? f(v) : v < 0 ? `${MINUS}${plain(v)}` : plain(v));
+  const isCard = a.group === 'card';
+
+  const saveAdjust = () => {
+    const v = parseSigned(real);
+    if (v === null) return;
+    // A card's number is what you owe on it.
+    const target = isCard ? -v : v;
+    const diff = target - bal;
+    setAdjust(false);
+    if (diff === 0) {
+      toast('Already matches');
+      return;
+    }
+    if (!book.txns.some((t) => t.account === id || t.to === id)) {
+      // Nothing recorded yet: this is the starting balance, not a change to explain.
+      saveAccount({ ...a, start: target });
+    } else {
+      addTxn({ kind: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), date: now, account: id, note: '', adjust: true });
+    }
+    toast(`${a.name} set to ${money(target)}`);
+  };
+
+  const header = (
+    <View>
+      <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+        <T v="label">{isCard && bal < 0 ? 'Owed on the card' : 'Balance'}</T>
+        <Big value={money(isCard && bal < 0 ? -bal : bal)} />
+      </View>
+      <View style={{ paddingHorizontal: 16, paddingTop: 14 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width - 32)}>
+        {!hide ? <Line values={line} width={width} height={92} /> : <View style={{ height: 92 }} />}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+          {six.map((q) => (
+            <T key={q.start} v="label" style={{ fontSize: 11.5 }}>
+              {q.label.slice(0, 3)}
+            </T>
+          ))}
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 22, paddingHorizontal: 16, paddingTop: 12 }}>
+        <TextAction label="Transfer" onPress={() => navigation.navigate('Add', { kind: 'transfer', account: id })} />
+        <TextAction
+          label="Adjust balance"
+          onPress={() => {
+            const now = isCard ? -bal : bal;
+            setReal(now !== 0 ? `${now < 0 ? '-' : ''}${plain(Math.abs(now)).replace(/,/g, '')}` : '');
+            setAdjust(true);
+          }}
+        />
+      </View>
+    </View>
+  );
+
+  return (
+    <Screen>
+      <Nav back={() => navigation.goBack()} title={a.name} right={[{ label: 'Edit', onPress: () => navigation.navigate('AccountEdit', { id }) }]} />
+      <SectionList
+        sections={sections}
+        keyExtractor={(t) => t.id}
+        ListHeaderComponent={header}
+        renderSectionHeader={({ section }) => (
+          <Head
+            left={section.title}
+            right={hide ? undefined : [section.inSum ? `+${plain(section.inSum)}` : '', section.outSum ? `${MINUS}${plain(section.outSum)}` : ''].filter(Boolean).join(' · ')}
+            style={{ backgroundColor: C.bg }}
+          />
+        )}
+        renderItem={({ item, index, section }) => (
+          <TxnRow t={item} date accountView={id} last={index === section.data.length - 1} onPress={() => navigation.navigate('Add', { id: item.id })} />
+        )}
+        ListEmptyComponent={<Empty title="No entries in this account yet" />}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingBottom: 32 }}
+      />
+      <Sheet open={adjust} onClose={() => setAdjust(false)} title="Adjust balance" right={{ label: 'Save', onPress: saveAdjust }} keyboard>
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
+          <T v="sub" style={{ lineHeight: 18 }}>
+            {isCard ? 'Type what you owe on the card now.' : `Type what ${a.name} really has now. Start with a minus if it is below zero.`} The difference is added as an
+            adjustment, not as spending or income.
+          </T>
+          <Field
+            value={real}
+            onChangeText={(t) => setReal(typingSigned(t))}
+            keyboardType="numbers-and-punctuation"
+            focusDelay={350}
+            big
+            placeholder="0"
+            accessibilityLabel={isCard ? 'Amount owed' : 'Real balance'}
+            onSubmitEditing={saveAdjust}
+          />
+        </View>
+      </Sheet>
+    </Screen>
+  );
+}

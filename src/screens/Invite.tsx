@@ -1,38 +1,22 @@
 import React, { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Share,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, Share, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
-import {
-  Bottom,
-  Button,
-  Card,
-  Header,
-  Icon,
-  Input,
-  Row,
-  Screen,
-  T,
-} from '../ui';
 import { C, F } from '../theme';
-import { addMember, currentUid, prettyCode, useGroup } from '../data';
+import { Field, Icon, Label, Nav, Row, Screen, Sheet, T, TextAction } from '../ui';
+import { addMember, currentUid, useGroup } from '../data';
 import type { Props } from '../nav';
 
 export default function Invite({ navigation, route }: Props<'Invite'>) {
   const { gid, fresh } = route.params;
   const group = useGroup(gid);
   const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
-  const code = prettyCode(gid);
   const uid = currentUid();
   const members = group?.members ?? [];
-  const taken = members.some(
-    m => m.name.trim().toLowerCase() === newName.trim().toLowerCase(),
-  );
+  const parts = [gid.slice(0, 3), gid.slice(3, 6), gid.slice(6, 9)];
+  const code = parts.join('-');
+  const taken = members.some((m) => m.name.trim().toLowerCase() === newName.trim().toLowerCase());
   const full = members.length >= 30; // the most a group can hold (the security rules agree)
 
   const copy = () => {
@@ -40,152 +24,99 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
-  const share = () =>
-    Share.share({
-      message: `Join ${
-        group?.name ?? 'our group'
-      } on Hisaab with the code ${code}`,
-    }).catch(() => {});
-  const done = () => navigation.replace('Group', { gid });
+
+  const share = () => Share.share({ message: `Join ${group?.name ?? 'our group'} on Hisaab with the code ${code}` }).catch(() => {});
+
   const add = () => {
     if (!group || !newName.trim() || taken || full) return;
     addMember(group, newName);
     setNewName('');
+    setAdding(false);
   };
 
   return (
     <Screen>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Header
-          onBack={fresh ? undefined : () => navigation.goBack()}
-          title={fresh ? undefined : 'Invite'}
-          right={
-            fresh ? (
-              <Pressable
-                onPress={done}
-                hitSlop={8}
-                style={{
-                  height: 44,
-                  justifyContent: 'center',
-                  paddingHorizontal: 14,
-                }}
-              >
-                <T v="bodyMedium" style={{ fontFamily: F.semibold }}>
-                  Done
-                </T>
-              </Pressable>
-            ) : null
-          }
-        />
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
-        >
-          {fresh ? (
-            <T
-              v="h1"
-              style={{ paddingHorizontal: 4, paddingTop: 12 }}
-              numberOfLines={2}
-            >
-              {group?.name ?? 'Your group'} is ready
+      <Nav
+        back={fresh ? undefined : () => navigation.goBack()}
+        title={fresh ? group?.name ?? 'Your group' : 'Invite'}
+        right={fresh ? [{ label: 'Done', strong: true, onPress: () => navigation.replace('Group', { gid }) }] : []}
+      />
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 14, lineHeight: 20, color: C.fg2 }}>
+          {fresh ? 'The group is ready. ' : ''}People join with this code and pick their name.
+        </T>
+        <Pressable
+          onPress={copy}
+          accessibilityRole="button"
+          accessibilityLabel={copied ? 'Code copied' : `Copy the code ${code}`}
+          style={({ pressed }) => [
+            {
+              marginHorizontal: 12,
+              marginTop: 16,
+              paddingVertical: 22,
+              borderRadius: 14,
+              backgroundColor: pressed ? C.s2 : C.s1,
+              flexDirection: 'row',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: 14,
+            },
+          ]}>
+          {parts.map((p, i) => (
+            <T key={i} style={{ fontFamily: F.semibold, fontSize: 28, lineHeight: 34, letterSpacing: 3, color: C.fg }}>
+              {p}
+            </T>
+          ))}
+        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name={copied ? 'ok' : 'copy'} size={17} color={C.fg2} />
+            <TextAction label={copied ? 'Copied' : 'Copy'} onPress={copy} />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="share" size={17} color={C.fg2} />
+            <TextAction label="Share" onPress={share} />
+          </View>
+        </View>
+        <Label style={{ paddingTop: 26 }}>People</Label>
+        {members.map((m) => (
+          <Row
+            key={m.id}
+            title={m.name}
+            muted={!m.uid}
+            value={m.uid === uid ? <T v="sub">You</T> : !m.uid ? <T v="sub">Not joined</T> : undefined}
+            style={{ minHeight: 50 }}
+          />
+        ))}
+        {!full ? (
+          <Row
+            title={<T style={{ color: C.fg2 }}>Add a person</T>}
+            left={<Icon name="plus" size={18} color={C.fg2} />}
+            onPress={() => setAdding(true)}
+            last
+            style={{ minHeight: 50 }}
+          />
+        ) : null}
+      </ScrollView>
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Add a person" right={{ label: 'Add', onPress: add }} keyboard>
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          <Field
+            value={newName}
+            onChangeText={setNewName}
+            placeholder={`Person ${members.length + 1}`}
+            maxLength={24}
+            focusDelay={350}
+            returnKeyType="done"
+            onSubmitEditing={add}
+            accessibilityLabel="Name"
+          />
+          {taken && newName.trim() ? (
+            <T v="sub" style={{ color: C.warn, marginTop: 6 }}>
+              Someone in the group has this name
             </T>
           ) : null}
-
-          <Pressable
-            onPress={copy}
-            accessibilityRole="button"
-            accessibilityLabel={
-              copied ? 'Code copied' : `Copy the code ${code}`
-            }
-            style={({ pressed }) => [
-              {
-                marginTop: fresh ? 24 : 8,
-                height: 96,
-                borderRadius: 18,
-                backgroundColor: pressed ? C.card2 : C.card,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 14,
-              },
-            ]}
-          >
-            <T
-              v="h1"
-              style={{ fontSize: 30, letterSpacing: 4, fontFamily: F.medium }}
-            >
-              {code}
-            </T>
-            <Icon
-              name={copied ? 'check' : 'copy'}
-              size={20}
-              color={copied ? C.fg : C.mute}
-            />
-          </Pressable>
-
-          <T
-            v="label"
-            style={{ paddingHorizontal: 4, paddingTop: 28, paddingBottom: 8 }}
-          >
-            People
-          </T>
-          <Card>
-            {members.map(m => (
-              <Row key={m.id} last={false} style={{ minHeight: 52 }}>
-                <T
-                  v="bodyMedium"
-                  style={{ flex: 1, color: m.uid ? C.fg : C.mute }}
-                  numberOfLines={1}
-                >
-                  {m.name}
-                </T>
-                {m.uid === uid ? (
-                  <T v="meta">you</T>
-                ) : !m.uid ? (
-                  <T v="meta">not joined</T>
-                ) : null}
-              </Row>
-            ))}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                paddingVertical: 8,
-                display: full ? 'none' : 'flex',
-              }}
-            >
-              <Input
-                value={newName}
-                onChangeText={setNewName}
-                placeholder="Add a person"
-                maxLength={24}
-                style={{
-                  flex: 1,
-                  paddingHorizontal: 0,
-                  backgroundColor: 'transparent',
-                }}
-                onSubmitEditing={add}
-                returnKeyType="done"
-                accessibilityLabel="New person's name"
-              />
-              {newName.trim() ? (
-                <Button
-                  label={taken ? 'Already added' : 'Add'}
-                  kind="secondary"
-                  small
-                  onPress={add}
-                  disabled={taken}
-                  style={{ backgroundColor: C.card2 }}
-                />
-              ) : null}
-            </View>
-          </Card>
-        </ScrollView>
-        <Bottom>
-          <Button label="Share code" icon="share" onPress={share} />
-        </Bottom>
-      </KeyboardAvoidingView>
+        </View>
+      </Sheet>
     </Screen>
   );
 }

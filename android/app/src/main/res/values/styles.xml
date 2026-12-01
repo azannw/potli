@@ -1,7 +1,7 @@
 <resources>
 
     <!-- Shared theme items. API 29+ items live in values-v29/styles.xml, because minSdk is 24. -->
-    <style name="Base.AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="Base.AppTheme" parent="Theme.AppCompat.NoActionBar">
         <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
         <!-- Dark window from the first frame, so the app never flashes white. -->
@@ -11,6 +11,20 @@
         <item name="android:statusBarColor">@color/app_bg</item>
         <item name="android:navigationBarColor">@color/app_bg</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- Confirm dialogs (Delete, Discard) match the app: dark ground, light grey buttons. -->
+        <item name="colorAccent">#ECECEE</item>
+        <item name="android:colorAccent">#ECECEE</item>
+        <item name="alertDialogTheme">@style/HisaabDialog</item>
+        <item name="android:alertDialogTheme">@style/HisaabDialog</item>
+    </style>
+
+    <style name="HisaabDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="colorAccent">#ECECEE</item>
+        <item name="android:colorAccent">#ECECEE</item>
+        <item name="android:textColorPrimary">#ECECEE</item>
+        <item name="android:textColorSecondary">#A2A5AC</item>
+        <item name="android:textColor">#ECECEE</item>
     </style>
 
     <!-- Base application theme (API 24-28). -->

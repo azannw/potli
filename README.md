@@ -1,11 +1,27 @@
 # Hisaab
 
-Android app to split shared costs in a group, for example a flat.
+Android app to record your own money and to split shared costs in a group, for example a flat.
 
 ## Features
 
+Your money (stored on the phone only):
+
+- Record expenses, income and transfers in accounts (cash, bank, cards, savings).
+- Type amounts on a keypad. Use + and − to add up a bill.
+- See entries by day or on a calendar. Search by note, category, account or amount.
+- See spending by category for a month or a year, and compare with the previous month.
+- Set a budget for the month or for a category. See how much you can spend each day.
+- Repeat an entry every day, week, month or year. Save an entry to add it again with one tap.
+- Add an entry from the notification shade.
+- Set the day your month starts, for example the day you get your salary.
+- Lock the app with the phone's fingerprint, face or PIN. Hide amounts.
+- Back up to a file, restore from it, and export to Excel.
+
+Groups (synced through Firebase):
+
 - Create a group and share its 9-character code. Other people join with the code.
 - Add an expense. Select who paid and who the expense is for. Split it equally or type each amount.
+- Split an expense from your own entry. Your share counts as your spending.
 - See the balance of each person and the payments that settle the group.
 - Record payments between people.
 - Send a reminder to a person who owes you money.
@@ -13,7 +29,7 @@ Android app to split shared costs in a group, for example a flat.
 
 ## Stack
 
-React Native (no Expo), Firebase (Firestore, Anonymous Authentication, Cloud Messaging) and a Cloudflare Worker.
+React Native (no Expo), Firebase (Firestore, Anonymous Authentication, Cloud Messaging), a Cloudflare Worker, and a native Android module for the local file, notifications and the app lock (`android/app/src/main/java/com/com.azannw.split/`).
 
 ## Setup
 
@@ -46,6 +62,10 @@ To sign with your own key, create `android/keystore.properties` with `storeFile`
 If `REMIND_URL` is empty, the app sends reminders through WhatsApp.
 
 ## Data model
+
+Your money is one JSON file, `book.json`, in the app's private storage. It is not sent to Firebase. The app writes it to a temporary file first and then renames it, so a crash does not damage it. Uninstalling the app deletes it: use Back up.
+
+Firestore holds the groups only:
 
 - `groups/{code}`: group name, members and member user IDs. The document ID is the invite code.
 - `groups/{code}/entries/{id}`: expenses and payments. Amounts are integers in paisa.
