@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SectionList, View } from 'react-native';
 import { C } from '../theme';
-import { Big, Empty, Field, Head, Line, Nav, Screen, Sheet, T, TextAction, toast } from '../ui';
+import { Big, Button, Empty, Field, Head, Line, Nav, Screen, Sheet, T, toast } from '../ui';
 import { addTxn, saveAccount, useBook } from '../book/store';
 import { effectOn, periodAt, shiftPeriod, sortTxns, today } from '../book/calc';
 import { MINUS, TxnRow, useFmt } from '../parts';
@@ -102,15 +102,24 @@ export default function Account({ navigation, route }: Props<'Account'>) {
           ))}
         </View>
       </View>
-      <View style={{ flexDirection: 'row', gap: 22, paddingHorizontal: 16, paddingTop: 12 }}>
-        <TextAction label="Transfer" onPress={() => navigation.navigate('Add', { kind: 'transfer', account: id })} />
-        <TextAction
-          label="Adjust balance"
+      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 }}>
+        <Button
+          label="Transfer"
+          icon="xfer"
+          kind="sec"
+          onPress={() => navigation.navigate('Add', { kind: 'transfer', account: id })}
+          style={{ flex: 1 }}
+        />
+        <Button
+          label="Adjust"
+          icon="pen"
+          kind="sec"
           onPress={() => {
             const now = isCard ? -bal : bal;
             setReal(now !== 0 ? `${now < 0 ? '-' : ''}${plain(Math.abs(now)).replace(/,/g, '')}` : '');
             setAdjust(true);
           }}
+          style={{ flex: 1 }}
         />
       </View>
     </View>
@@ -118,7 +127,7 @@ export default function Account({ navigation, route }: Props<'Account'>) {
 
   return (
     <Screen>
-      <Nav back={() => navigation.goBack()} title={a.name} right={[{ label: 'Edit', onPress: () => navigation.navigate('AccountEdit', { id }) }]} />
+      <Nav back={() => navigation.goBack()} title={a.name} right={[{ icon: 'pen', a11y: 'Edit account', onPress: () => navigation.navigate('AccountEdit', { id }) }]} />
       <SectionList
         sections={sections}
         keyExtractor={(t) => t.id}
@@ -137,7 +146,7 @@ export default function Account({ navigation, route }: Props<'Account'>) {
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{ paddingBottom: 32 }}
       />
-      <Sheet open={adjust} onClose={() => setAdjust(false)} title="Adjust balance" right={{ label: 'Save', onPress: saveAdjust }} keyboard>
+      <Sheet open={adjust} onClose={() => setAdjust(false)} title="Adjust balance" right={{ icon: 'ok', a11y: 'Save', primary: true, onPress: saveAdjust }} keyboard>
         <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
           <T v="sub" style={{ lineHeight: 18 }}>
             {isCard ? 'Type what you owe on the card now.' : `Type what ${a.name} has now, with a minus if below zero.`} The

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityRole,
+  ActivityIndicator,
   Animated,
   BackHandler,
   Easing,
@@ -92,21 +94,135 @@ export function useBottomGap(extra = 0) {
   return useSafeAreaInsets().bottom + extra;
 }
 
+// ---------------------------------------------------------------- press
+
+const APressable = Animated.createAnimatedComponent(Pressable);
+const EASE_IN = Easing.bezier(0.2, 0.8, 0.2, 1);
+
+/**
+ * Anything pressable that should feel physical: it sinks a little while held and
+ * springs back on release. `pressed` restyles it while held, usually a darker fill.
+ */
+export function Tap({
+  onPress,
+  onLongPress,
+  delayLongPress,
+  disabled,
+  style,
+  pressed,
+  scale = 0.96,
+  a11y,
+  role = 'button',
+  selected,
+  hitSlop,
+  children,
+}: {
+  onPress?: () => void;
+  onLongPress?: () => void;
+  delayLongPress?: number;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  pressed?: StyleProp<ViewStyle>;
+  scale?: number;
+  a11y?: string;
+  role?: AccessibilityRole;
+  selected?: boolean;
+  hitSlop?: number;
+  children?: React.ReactNode;
+}) {
+  const v = useRef(new Animated.Value(1)).current;
+  const [down, setDown] = useState(false);
+  return (
+    <APressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
+      disabled={disabled}
+      hitSlop={hitSlop}
+      onPressIn={() => {
+        setDown(true);
+        Animated.timing(v, { toValue: scale, duration: 110, easing: EASE_IN, useNativeDriver: true }).start();
+      }}
+      onPressOut={() => {
+        setDown(false);
+        Animated.spring(v, { toValue: 1, speed: 16, bounciness: 7, useNativeDriver: true }).start();
+      }}
+      accessibilityRole={role}
+      accessibilityLabel={a11y}
+      accessibilityState={{ disabled: !!disabled, selected }}
+      style={[style, down && pressed, { transform: [{ scale: v }] }]}>
+      {children}
+    </APressable>
+  );
+}
+
+/**
+ * An icon as a button. `plain` sits in a top bar: 44 px, a grey circle while held.
+ * `tile` sits in a row or a sheet on a soft grey circle. `pri` is Save or Done:
+ * a white circle with a tick, grey until the form is ready.
+ * `dim` keeps it pressable but faded, for an action that can say why it cannot run.
+ */
+export function IconBtn({
+  icon,
+  onPress,
+  onLongPress,
+  a11y,
+  kind = 'plain',
+  disabled,
+  dim,
+  color,
+  busy,
+  style,
+}: {
+  icon: IconName;
+  onPress: () => void;
+  onLongPress?: () => void;
+  a11y: string;
+  kind?: 'plain' | 'tile' | 'pri';
+  disabled?: boolean;
+  dim?: boolean;
+  color?: string;
+  busy?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const off = kind === 'pri' && disabled;
+  const box = kind === 'plain' ? s.ib : kind === 'tile' ? s.ibTile : s.ibPri;
+  const tint = color ?? (kind === 'pri' ? (off ? C.fg3 : C.on) : kind === 'tile' ? C.fg2 : C.fg);
+  return (
+    <Tap
+      onPress={onPress}
+      onLongPress={onLongPress}
+      disabled={disabled || busy}
+      a11y={a11y}
+      hitSlop={kind === 'plain' ? 4 : 6}
+      scale={kind === 'plain' ? 0.88 : 0.92}
+      style={[box, off && { backgroundColor: C.s2 }, dim && { opacity: 0.35 }, style]}
+      pressed={{ backgroundColor: kind === 'pri' ? '#cfd0d4' : kind === 'tile' ? C.line2 : C.s2 }}>
+      {busy ? (
+        <ActivityIndicator size="small" color={C.fg3} />
+      ) : (
+        <Icon name={icon} size={kind === 'plain' ? 22 : 20} color={tint} stroke={kind === 'pri' ? 2.4 : 1.8} />
+      )}
+    </Tap>
+  );
+}
+
 type NavAction =
   | { label: string; onPress: () => void; strong?: boolean; disabled?: boolean; danger?: boolean }
-  | { icon: IconName; onPress: () => void; a11y: string; on?: boolean };
+  | { icon: IconName; onPress: () => void; a11y: string; primary?: boolean; disabled?: boolean; danger?: boolean };
 
 function NavItem({ a }: { a: NavAction }) {
   if ('icon' in a) {
     return (
-      <Pressable
+      <IconBtn
+        icon={a.icon}
         onPress={a.onPress}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel={a.a11y}
-        style={({ pressed }) => [s.navIcon, pressed && { opacity: 0.5 }]}>
-        <Icon name={a.icon} size={22} color={a.on ? C.fg : C.fg2} />
-      </Pressable>
+        a11y={a.a11y}
+        kind={a.primary ? 'pri' : 'plain'}
+        disabled={a.disabled}
+        color={a.danger ? C.warn : undefined}
+        style={a.primary ? { marginHorizontal: 4 } : undefined}
+      />
     );
   }
   return (
@@ -174,7 +290,8 @@ export function Nav({
   return (
     <View style={s.nav}>
       <View style={[s.navSide, { justifyContent: 'flex-start', paddingLeft: 4 }]}>{l ? <NavItem a={l} /> : null}</View>
-      <View style={s.navMid} pointerEvents="none">
+      <View style={s.navMid} pointerEvents={titleNode ? 'box-none' : 'none'}>
+        {titleNode}
         {title ? (
           <T v="nav" lines={1} style={{ textAlign: 'center' }}>
             {title}
@@ -462,7 +579,7 @@ export function Empty({ title, sub, action }: { title: string; sub?: string; act
           {sub}
         </T>
       ) : null}
-      {action ? <TextAction label={action.label} onPress={action.onPress} style={{ marginTop: 10 }} /> : null}
+      {action ? <Button label={action.label} kind="sec" onPress={action.onPress} style={{ marginTop: 14, alignSelf: 'center' }} /> : null}
     </View>
   );
 }
@@ -499,37 +616,39 @@ export function TextAction({
   );
 }
 
-/** The one filled button, for the single main action of a page that has no top-bar action. */
+/**
+ * A filled button with a word, for the step a screen exists for. `pri` is the one
+ * main step (white); `sec` sits beside it or alone when the step is optional (soft grey).
+ */
 export function Button({
   label,
+  icon,
   onPress,
   disabled,
-  quiet,
+  kind = 'pri',
   style,
 }: {
   label: string;
+  icon?: IconName;
   onPress: () => void;
   disabled?: boolean;
-  quiet?: boolean;
+  kind?: 'pri' | 'sec';
   style?: StyleProp<ViewStyle>;
 }) {
+  const pri = kind === 'pri';
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [
-        s.button,
-        quiet ? { backgroundColor: C.s1 } : { backgroundColor: C.fg },
-        pressed && { opacity: 0.85 },
-        disabled && { opacity: 0.35 },
-        style,
-      ]}>
-      <Text style={[s.buttonText, { color: quiet ? C.fg : C.on }]} maxFontSizeMultiplier={1.3}>
+      a11y={label}
+      scale={0.97}
+      style={[s.button, { backgroundColor: pri ? C.fg : C.s2 }, disabled && { opacity: 0.35 }, style]}
+      pressed={{ backgroundColor: pri ? '#cfd0d4' : C.line2 }}>
+      {icon ? <Icon name={icon} size={18} color={pri ? C.on : C.fg} stroke={1.9} /> : null}
+      <Text style={[s.buttonText, { color: pri ? C.on : C.fg }]} maxFontSizeMultiplier={1.3} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -569,13 +688,9 @@ export function Check({ on, size = 22 }: { on: boolean; size?: number }) {
 /** The rounded-square + at the bottom right. */
 export function Fab({ onPress, a11y = 'Add', bottom = 16 }: { onPress: () => void; a11y?: string; bottom?: number }) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      style={({ pressed }) => [s.fab, { bottom }, pressed && { transform: [{ scale: 0.95 }], opacity: 0.9 }]}>
+    <Tap onPress={onPress} a11y={a11y} scale={0.9} style={[s.fab, { bottom }]} pressed={{ backgroundColor: '#cfd0d4' }}>
       <Icon name="plus" size={26} color={C.on} stroke={2.2} />
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -631,6 +746,10 @@ export const Input = React.forwardRef<InputRef, TextInputProps>(function Input({
 
 // ---------------------------------------------------------------- bottom sheet
 
+type SheetAction =
+  | { label: string; onPress: () => void }
+  | { icon: IconName; a11y: string; onPress: () => void; primary?: boolean; disabled?: boolean };
+
 /**
  * A sheet that slides up over a dimmed screen. Back and a tap on the dim close it.
  * Children render only while open.
@@ -646,7 +765,7 @@ export function Sheet({
   open: boolean;
   onClose: () => void;
   title?: string;
-  right?: { label: string; onPress: () => void };
+  right?: SheetAction;
   children: React.ReactNode;
   keyboard?: boolean;
 }) {
@@ -691,7 +810,19 @@ export function Sheet({
             <T v="nav" style={{ fontSize: 16 }}>
               {title}
             </T>
-            {right ? <TextAction label={right.label} onPress={right.onPress} muted /> : null}
+            {right && 'icon' in right ? (
+              <IconBtn
+                icon={right.icon}
+                a11y={right.a11y}
+                onPress={right.onPress}
+                kind={right.primary ? 'pri' : 'plain'}
+                disabled={right.disabled}
+                color={right.primary ? undefined : C.fg2}
+                style={{ marginRight: -4 }}
+              />
+            ) : right ? (
+              <TextAction label={right.label} onPress={right.onPress} muted />
+            ) : null}
           </View>
         ) : null}
         {children}
@@ -737,23 +868,18 @@ export function Tiles<T extends { id: string; name: string }>({
       {items.map((it) => {
         const on = it.id === value;
         return (
-          <Pressable
-            key={it.id}
-            onPress={() => onPick(it)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            style={[s.tile, { width: `${100 / cols}%` }]}>
-            {({ pressed }) => (
-              <View style={[s.tileIn, on && { backgroundColor: C.fg }, pressed && !on && { backgroundColor: C.line2 }]}>
-                <Text
-                  style={[s.tileText, on && { color: C.on, fontFamily: F.medium }]}
-                  numberOfLines={2}
-                  maxFontSizeMultiplier={1.25}>
-                  {it.name}
-                </Text>
-              </View>
-            )}
-          </Pressable>
+          <View key={it.id} style={[s.tile, { width: `${100 / cols}%` }]}>
+            <Tap
+              onPress={() => onPick(it)}
+              selected={on}
+              a11y={it.name}
+              style={[s.tileIn, on && { backgroundColor: C.fg }]}
+              pressed={!on ? { backgroundColor: C.line2 } : undefined}>
+              <Text style={[s.tileText, on && { color: C.on, fontFamily: F.medium }]} numberOfLines={2} maxFontSizeMultiplier={1.25}>
+                {it.name}
+              </Text>
+            </Tap>
+          </View>
         );
       })}
     </View>
@@ -812,20 +938,15 @@ function KeyBtn({
   disabled?: boolean;
 }) {
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      style={({ pressed }) => [
-        s.key,
-        ok && { backgroundColor: C.fg },
-        pressed && { backgroundColor: ok ? '#c9cacf' : C.line2 },
-        disabled && ok && { opacity: 0.35 },
-        style,
-      ]}>
+      a11y={a11y}
+      scale={0.94}
+      style={[s.key, ok && { backgroundColor: C.fg }, disabled && ok && { opacity: 0.35 }, style]}
+      pressed={{ backgroundColor: ok ? '#cfd0d4' : C.line2 }}>
       {typeof label === 'string' ? (
         <Text
           style={[s.keyText, op && { color: C.fg2, fontSize: 22 }, ok && { color: C.on, fontFamily: F.semibold, fontSize: 17 }]}
@@ -835,23 +956,21 @@ function KeyBtn({
       ) : (
         label
       )}
-    </Pressable>
+    </Tap>
   );
 }
 
-/** Digits, . and +/− on the left, backspace, + and a tall Save on the right. */
+/** Digits, . and +/− on the left, backspace, + and a tall Save (a tick) on the right. */
 export function Keypad({
   onKey,
   onSave,
   onSaveLong,
   canSave,
-  saveLabel = 'Save',
 }: {
   onKey: (k: Key) => void;
   onSave: () => void;
   onSaveLong?: () => void;
   canSave: boolean;
-  saveLabel?: string;
 }) {
   const insets = useSafeAreaInsets();
   const rows: Key[][] = [
@@ -862,9 +981,9 @@ export function Keypad({
   ];
   return (
     <View style={[s.keypad, { paddingBottom: Math.max(insets.bottom, 8) + 6 }]}>
-      <View style={{ flex: 3, gap: 6 }}>
+      <View style={{ flex: 3, gap: 8 }}>
         {rows.map((r, i) => (
-          <View key={i} style={{ flexDirection: 'row', gap: 6 }}>
+          <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
             {r.map((k) => (
               <KeyBtn
                 key={k}
@@ -878,17 +997,17 @@ export function Keypad({
           </View>
         ))}
       </View>
-      <View style={{ flex: 1, gap: 6 }}>
+      <View style={{ flex: 1, gap: 8 }}>
         <KeyBtn label={<Icon name="del" size={24} color={C.fg2} />} onPress={() => onKey('del')} a11y="Delete" />
         <KeyBtn label="+" op onPress={() => onKey('+')} a11y="Plus" />
         <KeyBtn
-          label={saveLabel}
+          label={<Icon name="ok" size={28} color={C.on} stroke={2.4} />}
           ok
           onPress={onSave}
           onLongPress={onSaveLong}
           disabled={!canSave}
-          a11y={saveLabel}
-          style={{ flex: 1, height: undefined, minHeight: 54 }}
+          a11y="Save"
+          style={{ flex: 1, height: undefined, minHeight: 52 }}
         />
       </View>
     </View>
@@ -991,7 +1110,19 @@ export type IconName =
   | 'trash'
   | 'lock'
   | 'swap'
-  | 'note';
+  | 'note'
+  | 'star'
+  | 'bell'
+  | 'uplus'
+  | 'tag'
+  | 'pen'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'arrowR'
+  | 'xfer'
+  | 'carry'
+  | 'paste'
+  | 'join';
 
 const PATHS: Record<IconName, string[]> = {
   back: ['M10 6l-6 6 6 6', 'M4 12h16'],
@@ -1004,7 +1135,12 @@ const PATHS: Record<IconName, string[]> = {
   ok: ['M5 12.5l4.5 4.5L19 7.5'],
   search: ['M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z', 'M20 20l-4.2-4.2'],
   eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0z'],
-  eyeOff: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M4 4l16 16'],
+  eyeOff: [
+    'M3.5 3.5l17 17',
+    'M10.6 5.6a9.8 9.8 0 0 1 1.4-.1c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.8',
+    'M6.4 6.9A17 17 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 4.1-.9',
+    'M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  ],
   list: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
   pie: ['M20.5 12A8.5 8.5 0 1 1 12 3.5', 'M12 3.5V12h8.5', 'M20.5 12A8.5 8.5 0 0 0 12 3.5'],
   wallet: [
@@ -1034,11 +1170,32 @@ const PATHS: Record<IconName, string[]> = {
   ],
   del: ['M9 6h11v12H9l-5-6z', 'M13 10l4 4', 'M17 10l-4 4'],
   share: ['M12 15V3', 'M8 7l4-4 4 4', 'M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7'],
-  copy: ['M11 9h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z', 'M5 15V6a2 2 0 0 1 2-2h9'],
-  trash: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
+  copy: [
+    'M10.7 8.5h6.6a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2h-6.6a2.2 2.2 0 0 1-2.2-2.2v-6.6a2.2 2.2 0 0 1 2.2-2.2z',
+    'M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3',
+  ],
+  trash: ['M4.5 7h15', 'M10 4h4', 'M6.5 7l.9 11.2A2 2 0 0 0 9.4 20h5.2a2 2 0 0 0 2-1.8L17.5 7'],
   lock: ['M7.5 11V8a4.5 4.5 0 0 1 9 0v3', 'M6.5 11h11A1.5 1.5 0 0 1 19 12.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11z'],
   swap: ['M7 4L4 7l3 3', 'M4 7h13', 'M17 14l3 3-3 3', 'M20 17H7'],
   note: ['M5 7h14', 'M5 12h14', 'M5 17h8'],
+  star: ['M12 3.8l2.5 5.1 5.6.8-4.05 3.95.95 5.6L12 16.6l-5 2.65.95-5.6L3.9 9.7l5.6-.8z'],
+  bell: ['M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5h4'],
+  uplus: ['M13.2 8.5a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0z', 'M4 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5', 'M18.5 7.5v5', 'M16 10h5'],
+  tag: [
+    'M3.8 12.6V5.3a1.5 1.5 0 0 1 1.5-1.5h7.3l7.6 7.6a1.5 1.5 0 0 1 0 2.1l-5.2 5.2a1.5 1.5 0 0 1-2.1 0z',
+    'M9.6 8.3a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 0 1 2.6 0z',
+  ],
+  pen: ['M4 20l1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20z'],
+  arrowUp: ['M12 19V5', 'M6 11l6-6 6 6'],
+  arrowDown: ['M12 5v14', 'M6 13l6 6 6-6'],
+  arrowR: ['M5 12h14', 'M13 6l6 6-6 6'],
+  xfer: ['M4 8h14', 'M14 4l4 4-4 4', 'M20 16H6', 'M10 12l-4 4 4 4'],
+  carry: ['M6 5v6a3 3 0 0 0 3 3h10', 'M15 10l4 4-4 4'],
+  join: ['M10 17l5-5-5-5', 'M15 12H3.5', 'M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5'],
+  paste: [
+    'M8.5 5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5',
+    'M9.5 3.5h5a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1z',
+  ],
 };
 
 export function Icon({ name, size = 22, color = C.fg, stroke = 1.7 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
@@ -1052,15 +1209,25 @@ export function Icon({ name, size = 22, color = C.fg, stroke = 1.7 }: { name: Ic
   );
 }
 
-// ---------------------------------------------------------------- logo: a tally, four strokes and a slash
+// ---------------------------------------------------------------- logo: the potli, a tied money pouch
 
-export function Logo({ size = 36, color = C.fg }: { size?: number; color?: string }) {
+const POTLI = [
+  'M12 8.6c-4.9 0-8 4.4-8 8.1 0 2.4 1.7 3.8 4.2 3.8h7.6c2.5 0 4.2-1.4 4.2-3.8 0-3.7-3.1-8.1-8-8.1z',
+  'M8.7 3.6c1.2.4 2.2 1.2 3.3 2.4 1.1-1.2 2.1-2 3.3-2.4.5 1.4-.1 2.7-1.1 3.5h-4.4c-1-.8-1.6-2.1-1.1-3.5z',
+];
+
+/** The potli, filled. The app's mark, and the sign for money kept from earlier months. */
+export function Potli({ size = 36, color = C.fg }: { size?: number; color?: string }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M6 5v14M10 5v14M14 5v14M18 5v14M3 16.2L21 7.8" stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      {POTLI.map((d) => (
+        <Path key={d} d={d} fill={color} />
+      ))}
     </Svg>
   );
 }
+
+export const Logo = Potli;
 
 // ---------------------------------------------------------------- charts
 
@@ -1176,7 +1343,9 @@ export const s = StyleSheet.create({
   nav: { height: 52, flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
   navSide: { minWidth: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   navMid: { flex: 1, alignItems: 'center', minWidth: 0, paddingHorizontal: 4 },
-  navIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  ib: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  ibTile: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: C.s1 },
+  ibPri: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fg },
   navText: { height: 44, paddingHorizontal: 12, justifyContent: 'center' },
   navLabel: { fontFamily: F.regular, fontSize: 16, color: C.fg2 },
   tabs: {
@@ -1207,21 +1376,25 @@ export const s = StyleSheet.create({
   boxLine: { height: StyleSheet.hairlineWidth, backgroundColor: C.line, marginLeft: 14 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
   figs: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 10 },
-  button: { height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
-  buttonText: { fontFamily: F.semibold, fontSize: 16 },
+  button: { height: 52, borderRadius: 16, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  buttonText: { fontFamily: F.semibold, fontSize: 15.5 },
   sw: { width: 42, height: 24, borderRadius: 12, backgroundColor: C.s2, padding: 3, justifyContent: 'center' },
   swKnob: { width: 18, height: 18, borderRadius: 9 },
   check: { borderRadius: 6, borderWidth: 1.5, borderColor: C.line2, alignItems: 'center', justifyContent: 'center' },
   fab: {
     position: 'absolute',
     right: 16,
-    width: 56,
-    height: 56,
-    borderRadius: 17,
+    width: 58,
+    height: 58,
+    borderRadius: 19,
     backgroundColor: C.fg,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
   },
   field: {
     fontFamily: F.regular,
@@ -1252,13 +1425,13 @@ export const s = StyleSheet.create({
     maxHeight: '88%',
   },
   grab: { width: 36, height: 4, borderRadius: 2, backgroundColor: C.line2, alignSelf: 'center', marginBottom: 10 },
-  sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 10, minHeight: 32 },
+  sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8, minHeight: 44 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 9 },
   tile: { padding: 3 },
-  tileIn: { height: 50, borderRadius: 10, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  tileIn: { height: 52, borderRadius: 14, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   tileText: { fontFamily: F.regular, fontSize: 14.5, color: C.fg, textAlign: 'center' },
-  keypad: { flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingTop: 10, backgroundColor: C.bg },
-  key: { height: 54, borderRadius: 11, backgroundColor: C.s1, alignItems: 'center', justifyContent: 'center' },
+  keypad: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 10, backgroundColor: C.bg },
+  key: { height: 52, borderRadius: 14, backgroundColor: C.s1, alignItems: 'center', justifyContent: 'center' },
   keyText: { fontFamily: F.medium, fontSize: 23, color: C.fg },
   toast: {
     position: 'absolute',

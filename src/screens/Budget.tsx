@@ -68,10 +68,16 @@ export default function Budget({ navigation }: Props<'Budget'>) {
     <Screen>
       <Nav
         back={editing ? undefined : () => navigation.goBack()}
-        left={editing ? { label: 'Cancel', onPress: () => setEditing(false) } : undefined}
+        left={editing ? { icon: 'x', a11y: 'Cancel', onPress: () => setEditing(false) } : undefined}
         title="Budget"
         sub={`${p.label}${p.range ? ` · ${p.range}` : ''}`}
-        right={editing ? [{ label: 'Done', strong: true, onPress: finish }] : view ? [{ label: 'Edit', onPress: startEdit }] : []}
+        right={
+          editing
+            ? [{ icon: 'ok', a11y: 'Done', primary: true, onPress: finish }]
+            : view
+              ? [{ icon: 'pen', a11y: 'Edit budget', onPress: startEdit }]
+              : []
+        }
       />
       {editing ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">

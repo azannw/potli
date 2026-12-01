@@ -104,6 +104,7 @@ function cleanTxn(t: any, accounts: Set<string>): Txn | null {
   if (t.kind === 'transfer') out.to = t.to;
   else if (isId(t.cat)) out.cat = t.cat;
   if (t.adjust === true) out.adjust = true;
+  if (t.kind === 'expense' && t.savings === true && t.adjust !== true) out.savings = true;
   if (isId(t.repeat)) out.repeat = t.repeat;
   const s = t.split;
   if (t.kind === 'expense' && s && typeof s.gid === 'string' && typeof s.eid === 'string' && Number.isSafeInteger(s.share) && s.share >= 0 && s.share <= t.amount) {
@@ -188,6 +189,7 @@ export function cleanBook(raw: any): Book | null {
         : base.settings.remindAt,
     last: rs.last && typeof rs.last === 'object' ? rs.last : {},
     ...(rs.askedNotify === true ? { askedNotify: true } : {}),
+    ...(rs.carry === true ? { carry: true } : {}),
   };
   return {
     v: 1,

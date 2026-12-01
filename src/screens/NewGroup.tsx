@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { C } from '../theme';
-import { Field, Icon, InputRef, Label, Nav, Screen, T, TextAction } from '../ui';
+import { Field, Icon, InputRef, Label, Nav, Screen, T, Tap } from '../ui';
 import { createGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -57,9 +57,9 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
   return (
     <Screen>
       <Nav
-        left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
+        left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title="New group"
-        right={[{ label: 'Create', strong: true, disabled: !ready, onPress: create }]}
+        right={[{ icon: 'ok', a11y: 'Create the group', primary: true, disabled: !ready, onPress: create }]}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
@@ -110,7 +110,16 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
               ) : null}
             </View>
           ))}
-          {others.length < 29 ? <TextAction label="Add another" muted onPress={addOther} style={{ marginTop: 10, alignSelf: 'flex-start' }} /> : null}
+          {others.length < 29 ? (
+            <Tap
+              onPress={addOther}
+              a11y="Add another person"
+              scale={0.97}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 48, marginTop: 6, alignSelf: 'flex-start', paddingRight: 12, borderRadius: 14 }}>
+              <Icon name="plus" size={19} color={C.fg2} />
+              <T style={{ color: C.fg2 }}>Add another</T>
+            </Tap>
+          ) : null}
           {duplicate ? (
             <T v="sub" style={{ color: C.warn, marginTop: 10 }}>
               Two people have the same name

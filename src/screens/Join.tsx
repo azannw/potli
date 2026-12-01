@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
-import { Field, InputRef, Nav, Screen, T, TextAction } from '../ui';
+import { Button, Field, InputRef, Nav, Screen, T } from '../ui';
 import { cleanCode, currentUid, findGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -49,7 +49,7 @@ export default function Join({ navigation }: Props<'Join'>) {
       <Nav
         back={() => navigation.goBack()}
         title="Join a group"
-        right={[{ label: busy ? 'Finding…' : 'Join', strong: true, disabled: code.length !== 9 || busy, onPress: join }]}
+        right={[{ icon: 'ok', a11y: busy ? 'Finding the group' : 'Join', primary: true, disabled: code.length !== 9 || busy, onPress: join }]}
       />
       <Pressable
         onPress={() => input.current?.focus()}
@@ -106,7 +106,7 @@ export default function Join({ navigation }: Props<'Join'>) {
             {error}
           </T>
         ) : null}
-        <TextAction label="Paste" muted onPress={paste} />
+        <Button label="Paste" icon="paste" kind="sec" onPress={paste} style={{ marginTop: 6, paddingHorizontal: 22 }} />
       </View>
     </Screen>
   );

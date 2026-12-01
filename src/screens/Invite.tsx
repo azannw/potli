@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, Share, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
-import { Field, Icon, Label, Nav, Row, Screen, Sheet, T, TextAction } from '../ui';
+import { Button, Field, Icon, Label, Nav, Row, Screen, Sheet, T } from '../ui';
 import { addMember, currentUid, useGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -39,20 +39,17 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
       <Nav
         back={fresh ? undefined : () => navigation.goBack()}
         title={fresh ? group?.name ?? 'Your group' : 'Invite'}
-        right={fresh ? [{ label: 'Done', strong: true, onPress: () => navigation.replace('Group', { gid, name: group?.name }) }] : []}
+        right={fresh ? [{ icon: 'ok', a11y: 'Done', primary: true, onPress: () => navigation.replace('Group', { gid, name: group?.name }) }] : []}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
-        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 14, lineHeight: 20, color: C.fg2 }}>
-          People join with this code and pick their name.
-        </T>
         <View
           accessible
           accessibilityLabel={`Group code ${code}`}
           style={{
-            marginHorizontal: 12,
-            marginTop: 16,
-            paddingVertical: 22,
-            borderRadius: 14,
+            marginHorizontal: 16,
+            marginTop: 8,
+            paddingVertical: 24,
+            borderRadius: 18,
             backgroundColor: C.s1,
             flexDirection: 'row',
             justifyContent: 'center',
@@ -65,15 +62,9 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
             </T>
           ))}
         </View>
-        <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Icon name={copied ? 'ok' : 'copy'} size={17} color={C.fg2} />
-            <TextAction label={copied ? 'Copied' : 'Copy'} onPress={copy} />
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Icon name="share" size={17} color={C.fg2} />
-            <TextAction label="Share" onPress={share} />
-          </View>
+        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
+          <Button label={copied ? 'Copied' : 'Copy'} icon={copied ? 'ok' : 'copy'} kind="sec" onPress={copy} style={{ flex: 1 }} />
+          <Button label="Share" icon="share" onPress={share} style={{ flex: 1 }} />
         </View>
         <Label style={{ paddingTop: 26 }}>People</Label>
         {members.map((m) => (
@@ -95,7 +86,7 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
           />
         ) : null}
       </ScrollView>
-      <Sheet open={adding} onClose={() => setAdding(false)} title="Add a person" right={{ label: 'Add', onPress: add }} keyboard>
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Add a person" right={{ icon: 'ok', a11y: 'Add', primary: true, disabled: !newName.trim() || taken, onPress: add }} keyboard>
         <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
           <Field
             value={newName}

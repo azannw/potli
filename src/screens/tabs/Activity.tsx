@@ -2,12 +2,27 @@ import React, { useMemo, useRef, useState } from 'react';
 import { FlatList, PanResponder, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C } from '../../theme';
-import { Empty, Fab, Figures, Head, Nav, Screen } from '../../ui';
+import { Empty, Fab, Figures, Head, Icon, Nav, Potli, Screen, T } from '../../ui';
 import { didLoadFail, setSettings, useBook, useToday } from '../../book/store';
 import type { Txn } from '../../book/model';
-import { byDay, dayHead, inRange, periodAt, shiftPeriod, totals, counts, statAmount, parts, namedPeriod, monthDiff } from '../../book/calc';
+import { byDay, dayHead, inRange, periodAt, shiftPeriod, monthFigures, counts, statAmount, parts, namedPeriod, monthDiff } from '../../book/calc';
 import { CalendarGrid, compact, MonthSheet, MonthTitle, TxnRow, useFmt } from '../../parts';
 import type { Stack, TabKey } from '../../nav';
+
+/** A small line under the month's figures: what came in from before, or was paid from savings. */
+function FigLine({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }} accessible accessibilityLabel={`${label} ${value}`}>
+      {icon}
+      <T v="label" style={{ flex: 1, color: C.fg2 }} lines={1}>
+        {label}
+      </T>
+      <T v="label" style={{ color: C.fg2 }} lines={1}>
+        {value}
+      </T>
+    </View>
+  );
+}
 
 type Item = { type: 'head'; date: string; out: number; in: number } | { type: 'txn'; t: Txn; last: boolean };
 
@@ -19,7 +34,8 @@ export default function Activity({
   goTab: (k: TabKey) => void;
 }) {
   const book = useBook();
-  const { f, hide } = useFmt();
+  const { f, signed, hide } = useFmt();
+  const carry = !!book.settings.carry;
   const startDay = book.settings.monthStart;
   const now = useToday();
   // Months back from the current one, so the screen moves on by itself at a new month.
@@ -33,7 +49,9 @@ export default function Activity({
   const setDay = setPicked;
 
   const inP = useMemo(() => book.txns.filter((t) => inRange(t, p.start, p.end)), [book.txns, p]);
-  const tot = useMemo(() => totals(inP, p.start, p.end), [inP, p]);
+  // Carry-over reads every entry before the month, so it takes the whole list.
+  const tot = useMemo(() => monthFigures(carry ? book.txns : inP, p.start, p.end, carry), [carry, book.txns, inP, p]);
+  const before = useMemo(() => shiftPeriod(p, -1, startDay).label, [p, startDay]);
 
   // Calendar: exactly the days of this period (25 Nov - 24 Dec when the month starts on the 25th).
   const calMonth = useMemo(() => ({ first: p.start, last: p.end }), [p]);
@@ -89,9 +107,14 @@ export default function Activity({
         items={[
           { label: 'Income', value: f(tot.income) },
           { label: 'Expenses', value: f(tot.expense) },
-          { label: 'Net', value: f(tot.income - tot.expense) },
+          { label: carry ? 'Left' : 'Net', value: f(tot.left) },
         ]}
+        style={(carry && tot.carried !== 0) || tot.savings ? { paddingBottom: 8 } : undefined}
       />
+      {carry && tot.carried !== 0 ? (
+        <FigLine icon={<Icon name="carry" size={15} color={C.fg3} />} label={`From ${before}`} value={signed(tot.carried)} />
+      ) : null}
+      {tot.savings ? <FigLine icon={<Potli size={14} color={C.fg3} />} label="From savings" value={signed(-tot.savings)} /> : null}
       {view === 'cal' ? (
         <View style={{ borderTopWidth: 0.5, borderTopColor: C.line, paddingTop: 4 }}>
           <CalendarGrid month={p.start} from={p.start} to={p.end} selected={day} onPick={setDay} marks={marks} />

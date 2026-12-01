@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
-import { Box, Choices, Field, Item, Label, Nav, Screen, Sheet, T, TextAction } from '../ui';
+import { Box, Choices, Field, Item, Label, Nav, Screen, Sheet, T } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
 import { computeSplit, dayLabel, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
 import { DateSheet, parseTyped, PeopleRows } from '../parts';
@@ -118,10 +118,13 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   return (
     <Screen>
       <Nav
-        left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
+        left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title={id ? 'Edit expense' : 'New expense'}
         sub={group?.name}
-        right={[{ label: 'Save', strong: true, disabled: !canSave, onPress: save }]}
+        right={[
+          ...(id ? [{ icon: 'trash' as const, a11y: 'Delete expense', onPress: remove }] : []),
+          { icon: 'ok' as const, a11y: 'Save', primary: true, disabled: !canSave, onPress: save },
+        ]}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
@@ -166,7 +169,6 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
           <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
             <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
           </View>
-          {id ? <TextAction label="Delete expense" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
       <Sheet open={sheet === 'paid'} onClose={() => setSheet(null)} title="Paid by">

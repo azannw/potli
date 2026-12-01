@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import { C } from '../theme';
-import { Field, Nav, Row, Screen, Sheet, T, Tabs, TextAction } from '../ui';
+import { Field, Icon, IconBtn, Nav, Row, Screen, Sheet, T, Tabs, toast } from '../ui';
 import { categoryInUse, deleteCategory, moveCategory, saveCategory, useBook } from '../book/store';
 import type { Category, CatKind } from '../book/model';
 import type { Props } from '../nav';
+
+const actStyle = { width: 56, height: 48, borderRadius: 14, backgroundColor: C.s2 };
 
 export default function Categories({ navigation, route }: Props<'Categories'>) {
   const book = useBook();
@@ -52,19 +54,23 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
         data={list}
         keyExtractor={(c) => c.id}
         renderItem={({ item, index: i }) => (
-          <Row title={item.name} muted={item.hidden} sub={item.hidden ? 'Hidden' : undefined} chevron onPress={() => open(item)} last={i === list.length - 1} style={{ minHeight: 52 }} />
+          <Row
+            title={item.name}
+            muted={item.hidden}
+            right={item.hidden ? <Icon name="eyeOff" size={17} color={C.fg3} /> : undefined}
+            a11y={item.hidden ? `${item.name}, hidden` : item.name}
+            chevron
+            onPress={() => open(item)}
+            last={i === list.length - 1}
+            style={{ minHeight: 52 }}
+          />
         )}
-        ListFooterComponent={
-          <T v="label" style={{ padding: 16, lineHeight: 18 }}>
-            The Add screen shows the ones you use most first. Hidden ones stay on old entries.
-          </T>
-        }
       />
       <Sheet
         open={!!edit}
         onClose={() => setEdit(null)}
         title={current ? 'Category' : 'New category'}
-        right={{ label: 'Save', onPress: save }}
+        right={{ icon: 'ok', a11y: 'Save', primary: true, disabled: !canSave, onPress: save }}
         keyboard>
         <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
           <Field
@@ -84,40 +90,62 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
           ) : null}
           {current ? (
             <>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 4, marginTop: 16 }}>
-                <TextAction label="Move up" muted disabled={index <= 0} onPress={() => (keepName(), moveCategory(current.id, -1))} />
-                <TextAction label="Move down" muted disabled={index >= list.length - 1} onPress={() => (keepName(), moveCategory(current.id, 1))} />
-                <TextAction
-                  label={current.hidden ? 'Show' : 'Hide'}
-                  muted
-                  disabled={!current.hidden && visible <= 1}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+                <IconBtn
+                  icon="arrowUp"
+                  kind="tile"
+                  a11y="Move up"
+                  disabled={index <= 0}
+                  dim={index <= 0}
+                  style={actStyle}
+                  onPress={() => (keepName(), moveCategory(current.id, -1))}
+                />
+                <IconBtn
+                  icon="arrowDown"
+                  kind="tile"
+                  a11y="Move down"
+                  disabled={index >= list.length - 1}
+                  dim={index >= list.length - 1}
+                  style={actStyle}
+                  onPress={() => (keepName(), moveCategory(current.id, 1))}
+                />
+                <IconBtn
+                  icon={current.hidden ? 'eye' : 'eyeOff'}
+                  kind="tile"
+                  a11y={current.hidden ? 'Show' : 'Hide'}
+                  dim={!current.hidden && visible <= 1}
+                  style={actStyle}
                   onPress={() => {
+                    if (!current.hidden && visible <= 1) return toast('Keep at least one showing');
                     saveCategory({ ...current, name: canSave ? name.trim() : current.name, hidden: current.hidden ? undefined : true });
                     setEdit(null);
                   }}
                 />
-              </View>
-              <TextAction
-                label="Delete"
-                danger={!inUse}
-                muted={inUse}
-                disabled={inUse || (!current.hidden && visible <= 1)}
-                style={{ marginTop: 20, alignSelf: 'flex-start' }}
-                onPress={() =>
-                  Alert.alert(`Delete ${current.name}?`, 'No entries use it, so nothing else changes.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: () => {
-                        deleteCategory(current.id);
-                        setEdit(null);
+                <IconBtn
+                  icon="trash"
+                  kind="tile"
+                  a11y={inUse ? 'Delete, not possible while entries use it' : 'Delete'}
+                  color={inUse ? C.fg3 : C.warn}
+                  dim={inUse || (!current.hidden && visible <= 1)}
+                  style={actStyle}
+                  onPress={() => {
+                    // Dim, not dead: a tap says why it cannot go.
+                    if (inUse) return toast('In use. Hide it instead.');
+                    if (!current.hidden && visible <= 1) return toast('Keep at least one showing');
+                    Alert.alert(`Delete ${current.name}?`, 'No entries use it, so nothing else changes.', [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: () => {
+                          deleteCategory(current.id);
+                          setEdit(null);
+                        },
                       },
-                    },
-                  ])
-                }
-              />
-              {inUse ? <T v="sub">In use. Hide it instead.</T> : null}
+                    ]);
+                  }}
+                />
+              </View>
             </>
           ) : null}
         </View>

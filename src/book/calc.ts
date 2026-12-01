@@ -127,6 +127,39 @@ export function totals(txns: Txn[], start: string, end: string): { income: numbe
   return { income, expense };
 }
 
+export interface MonthFigures {
+  income: number;
+  /** The month's own spending: every expense except those paid from savings. */
+  expense: number;
+  /** Spent this month from money kept from earlier months. */
+  savings: number;
+  /** Left over from all months before this one. 0 unless carry-over is on. */
+  carried: number;
+  /**
+   * Without carry-over: income minus the month's own spending, so a purchase paid
+   * from savings never turns the month negative. With it: carried + income - all spending.
+   */
+  left: number;
+}
+
+/** The figures at the top of a month. */
+export function monthFigures(txns: Txn[], start: string, end: string, carry = false): MonthFigures {
+  let income = 0;
+  let expense = 0;
+  let savings = 0;
+  let carried = 0;
+  for (const t of txns) {
+    if (!counts(t) || t.date > end) continue;
+    const v = statAmount(t);
+    if (t.date < start) {
+      if (carry) carried += t.kind === 'income' ? v : -v;
+    } else if (t.kind === 'income') income += v;
+    else if (t.savings) savings += v;
+    else expense += v;
+  }
+  return { income, expense, savings, carried, left: carry ? carried + income - expense - savings : income - expense };
+}
+
 /** How an entry moves one account (0 if it does not touch it). */
 export function effectOn(t: Txn, accountId: string): number {
   if (t.kind === 'income') return t.account === accountId ? t.amount : 0;
@@ -216,10 +249,11 @@ export interface CatTotal {
   count: number;
 }
 
-export function byCategory(txns: Txn[], kind: CatKind, start: string, end: string): CatTotal[] {
+/** `ownOnly` leaves out what was paid from savings (budgets count only the month's own spending). */
+export function byCategory(txns: Txn[], kind: CatKind, start: string, end: string, ownOnly = false): CatTotal[] {
   const map = new Map<string, CatTotal>();
   for (const t of txns) {
-    if (t.kind !== kind || !counts(t) || !inRange(t, start, end)) continue;
+    if (t.kind !== kind || !counts(t) || !inRange(t, start, end) || (ownOnly && t.savings)) continue;
     const key = t.cat ?? '';
     const row = map.get(key) ?? { cat: key, amount: 0, count: 0 };
     row.amount += statAmount(t);
@@ -266,7 +300,7 @@ export interface BudgetView {
 export function budgetView(budget: Budget, txns: Txn[], p: Period, now = today()): BudgetView | null {
   const cats = Object.entries(budget.cats).filter(([, v]) => v > 0);
   if (!budget.total && cats.length === 0) return null;
-  const spentBy = new Map(byCategory(txns, 'expense', p.start, p.end).map((c) => [c.cat, c.amount]));
+  const spentBy = new Map(byCategory(txns, 'expense', p.start, p.end, true).map((c) => [c.cat, c.amount]));
   const lines = cats
     .map(([cat, limit]) => ({ cat, limit, spent: spentBy.get(cat) ?? 0 }))
     .sort((a, b) => b.spent / b.limit - a.spent / a.limit);

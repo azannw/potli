@@ -34,7 +34,9 @@ export function buildXlsx(book: Book): Record<string, string> {
         ? 'Adjustment, added'
         : 'Adjustment, taken out'
       : t.kind === 'expense'
-        ? 'Expense'
+        ? t.savings
+          ? 'Expense, from savings'
+          : 'Expense'
         : t.kind === 'income'
           ? 'Income'
           : 'Transfer';

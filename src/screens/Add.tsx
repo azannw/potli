@@ -3,18 +3,22 @@ import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, Te
 import { C, F } from '../theme';
 import {
   Box,
+  Button,
   Choices,
   Field,
   Icon,
+  IconName,
   InputRef,
   Item,
   Keypad,
   Nav,
+  Potli,
   Row,
   Screen,
   Sheet,
   T,
   Tabs,
+  Tap,
   TextAction,
   Tiles,
   toast,
@@ -33,7 +37,7 @@ import {
 } from '../book/store';
 import type { Category, Draft, Every, Kind, Txn } from '../book/model';
 import { EVERY } from '../book/model';
-import { balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
+import { addDays, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
 import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
@@ -115,6 +119,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [to, setTo] = useState<string | undefined>(existing ? existing.to : savedTo ?? start.to);
   const [date, setDate] = useState(existing?.date ?? params.date ?? now);
   const [every, setEvery] = useState<Every | null>(null);
+  // Paid with money kept from earlier months: spending, but not this month's.
+  const [fromSavings, setFromSavings] = useState(!!existing?.savings);
   const [split, setSplit] = useState<SplitState | null>(null);
   const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved'>(null);
   const [splitOpen, setSplitOpen] = useState(false);
@@ -237,6 +243,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       account,
       note: note.trim(),
       ...(kind === 'transfer' ? { to } : { cat }),
+      ...(kind === 'expense' && fromSavings && !existing?.adjust ? { savings: true } : {}),
     };
     if (kind === 'expense' && split && splitGroup && me && splitResult?.ok) {
       const title = (note.trim() || names.cat(cat)).slice(0, 60);
@@ -270,6 +277,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     if (existing) {
       const next: Txn = { ...existing, ...base };
       if (!base.split) delete next.split;
+      if (!base.savings) delete next.savings;
       if (next.kind === 'transfer') delete next.cat;
       else delete next.to;
       updateTxn(next);
@@ -301,6 +309,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     setNote('');
     setEvery(null);
     setSplit(null);
+    setFromSavings(false);
     toast('Saved. Add the next one.');
   };
 
@@ -362,25 +371,30 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const bal = useMemo(() => balances(book), [book]);
   const accountChoices = visibleAccounts.map((a) => ({ key: a.id, label: a.name, sub: f(bal[a.id] ?? 0) }));
 
-  const dateLabel = date === now ? 'Today' : shortDate(date);
-  const title = editing ? 'Edit entry' : 'New entry';
+  const dateLabel =
+    date === now ? `Today, ${shortDate(date)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date)}` : shortDate(date);
 
   return (
     <Screen>
       <Nav
-        left={{ label: 'Cancel', onPress: cancel }}
-        title={title}
-        right={editing ? undefined : [{ label: 'Favourites', onPress: () => setSheet('saved') }]}
-      />
-      <Tabs
-        tabs={[
-          { key: 'expense', label: 'Expense' },
-          { key: 'income', label: 'Income' },
-          { key: 'transfer', label: 'Transfer' },
-        ]}
-        value={kind}
-        onChange={switchKind}
-        style={kindLocked ? { opacity: 0.55 } : undefined}
+        left={{ icon: 'x', a11y: 'Close', onPress: cancel }}
+        titleNode={
+          <Tabs
+            tabs={[
+              { key: 'expense', label: 'Expense' },
+              { key: 'income', label: 'Income' },
+              { key: 'transfer', label: 'Transfer' },
+            ]}
+            value={kind}
+            onChange={switchKind}
+            style={[{ borderBottomWidth: 0, paddingHorizontal: 0, gap: 18 }, kindLocked && { opacity: 0.55 }]}
+          />
+        }
+        right={
+          editing
+            ? [{ icon: 'trash', a11y: 'Delete entry', onPress: remove }]
+            : [{ icon: 'star', a11y: 'Favourites', onPress: () => setSheet('saved') }]
+        }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
         <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}>
@@ -446,44 +460,64 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>
             {kind === 'transfer' ? (
               <>
-                <Pick label="From" value={names.account(account)} onPress={() => setSheet('from')} />
-                <Pick label="To" value={to ? names.account(to) : 'Choose'} onPress={() => setSheet('to')} warn={!!to && to === account} />
+                <Pick icon="wallet" a11y="From" value={names.account(account)} onPress={() => setSheet('from')} />
+                <Pick icon="arrowR" a11y="To" value={to ? names.account(to) : 'Choose'} onPress={() => setSheet('to')} warn={!!to && to === account} />
               </>
             ) : (
               <>
                 {existing?.adjust ? (
-                  <Pick label="Type" value="Balance adjustment" />
+                  <Pick icon="tag" a11y="Type" value="Adjustment" />
                 ) : (
-                  <Pick label="Category" value={cat ? names.cat(cat) : 'Choose'} onPress={() => setSheet('cat')} />
+                  <Pick icon="tag" a11y="Category" value={cat ? names.cat(cat) : 'Choose'} onPress={() => setSheet('cat')} />
                 )}
-                <Pick label={kind === 'income' ? 'To' : 'From'} value={names.account(account)} onPress={() => setSheet('from')} />
+                <Pick icon="wallet" a11y={kind === 'income' ? 'Into' : 'From'} value={names.account(account)} onPress={() => setSheet('from')} />
               </>
             )}
           </View>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
-            <Chip icon="cal" label={dateLabel} on onPress={() => setSheet('date')} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
+            <Opt wide icon={(c) => <Icon name="cal" size={18} color={c} />} label={dateLabel} a11y={`Date: ${dateLabel}`} onPress={() => setSheet('date')} />
             {kind === 'expense' && !existing?.pay ? (
-              <Chip
-                icon="split"
-                label={split && splitGroup ? splitGroup.name : splitUnavailable ? linked!.group : 'Split'}
+              <Opt
+                icon={(c) => <Icon name="split" size={19} color={c} />}
+                label={split && splitGroup ? splitGroup.name : splitUnavailable ? linked!.group : undefined}
+                a11y={split && splitGroup ? `Split with ${splitGroup.name}` : 'Split with a group'}
                 on={!!split || splitUnavailable}
                 onPress={openSplit}
               />
             ) : null}
             {editing ? (
               rule ? (
-                <Chip icon="repeat" label={everyLabel(rule.every)} on onPress={() => setSheet('repeat')} />
+                <Opt
+                  icon={(c) => <Icon name="repeat" size={19} color={c} />}
+                  label={everyLabel(rule.every)}
+                  a11y={`Repeats ${everyLabel(rule.every)}`}
+                  on
+                  onPress={() => setSheet('repeat')}
+                />
               ) : null
             ) : (
-              <Chip
-                icon="repeat"
-                label={every ? everyLabel(every) : 'Repeat'}
+              <Opt
+                icon={(c) => <Icon name="repeat" size={19} color={c} />}
+                label={every ? everyLabel(every) : undefined}
+                a11y={every ? `Repeats ${everyLabel(every)}` : 'Repeat'}
                 on={!!every}
                 disabled={!!split}
                 onPress={() => setSheet('repeat')}
               />
             )}
+            {kind === 'expense' && !existing?.adjust ? (
+              <Opt
+                icon={(c) => <Potli size={18} color={c} />}
+                label={fromSavings ? 'Savings' : undefined}
+                a11y={fromSavings ? 'Paid from savings, on' : 'Paid from savings'}
+                on={fromSavings}
+                onPress={() => {
+                  setFromSavings(!fromSavings);
+                  if (!fromSavings) toast('Paid from savings, not from this month');
+                }}
+              />
+            ) : null}
           </View>
 
           {kind === 'expense' && split && splitGroup && splitResult?.ok && amount > 0 ? (
@@ -517,9 +551,6 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               {!me ? 'You are not in this group.' : splitResult?.status || 'Check the split.'}
             </T>
           ) : null}
-          {editing ? (
-            <TextAction label="Delete entry" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} />
-          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -538,7 +569,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         onClose={() => setSheet(null)}
         title="Category"
         right={{
-          label: 'Edit',
+          icon: 'pen',
+          a11y: 'Edit categories',
           onPress: () => {
             setSheet(null);
             navigation.navigate('Categories', { kind: kind === 'income' ? 'income' : 'expense' });
@@ -561,7 +593,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         onClose={() => setSheet(null)}
         title={sheet === 'to' ? 'To' : kind === 'income' ? 'To' : 'From'}
         right={{
-          label: 'New account',
+          icon: 'plus',
+          a11y: 'New account',
           onPress: () => {
             setSheet(null);
             navigation.navigate('AccountEdit');
@@ -628,7 +661,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         right={
           amount > 0 && canSave
             ? {
-                label: 'Add to favourites',
+                icon: 'plus',
+                a11y: 'Add this entry to favourites',
                 onPress: () => {
                   setSheet(null);
                   toast(addSaved(draft()) ? 'Added to favourites' : 'Already in favourites');
@@ -639,7 +673,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         <ScrollView style={{ maxHeight: 440 }}>
           {book.saved.length === 0 ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 16, lineHeight: 19 }}>
-              Fill in an entry you add often, like rent or a bus fare, then tap "Add to favourites".
+              Fill in an entry you add often, like rent or a bus fare, then tap +.
             </T>
           ) : (
             book.saved.map((s, i) => (
@@ -697,78 +731,93 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
 // ---------------------------------------------------------------- small parts
 
-function Pick({ label, value, onPress, warn }: { label: string; value: string; onPress?: () => void; warn?: boolean }) {
-  // Without onPress it is a fact, not a choice: plain text, nothing to press.
+/** Category or account: an icon says which, the tile shows the choice. */
+function Pick({ icon, a11y, value, onPress, warn }: { icon: IconName; a11y: string; value: string; onPress?: () => void; warn?: boolean }) {
+  const body = (
+    <>
+      <Icon name={icon} size={19} color={C.fg3} />
+      <T v="medium" lines={1} style={[{ flex: 1, fontSize: 15.5 }, !onPress && { color: C.fg2 }, warn && { color: C.warn }]}>
+        {value}
+      </T>
+    </>
+  );
+  // Without onPress it is a fact, not a choice: nothing to press.
   if (!onPress) {
     return (
-      <View style={{ flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 9, gap: 2 }} accessible accessibilityLabel={`${label}: ${value}`}>
-        <T v="label" style={{ fontSize: 12 }}>
-          {label}
-        </T>
-        <T v="medium" lines={1} style={{ fontSize: 15.5, color: C.fg2 }}>
-          {value}
-        </T>
+      <View style={[pickStyle, { backgroundColor: 'transparent' }]} accessible accessibilityLabel={`${a11y}: ${value}`}>
+        {body}
       </View>
     );
   }
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value}`}
-      style={({ pressed }) => [
-        { flex: 1, minWidth: 0, backgroundColor: pressed ? C.s2 : C.s1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, gap: 2 },
-      ]}>
-      <T v="label" style={{ fontSize: 12 }}>
-        {label}
-      </T>
-      <T v="medium" lines={1} style={[{ fontSize: 15.5 }, warn && { color: C.warn }]}>
-        {value}
-      </T>
-    </Pressable>
+    <Tap onPress={onPress} a11y={`${a11y}: ${value}`} scale={0.97} style={pickStyle} pressed={{ backgroundColor: C.s2 }}>
+      {body}
+    </Tap>
   );
 }
+const pickStyle = {
+  flex: 1,
+  minWidth: 0,
+  height: 52,
+  borderRadius: 14,
+  backgroundColor: C.s1,
+  flexDirection: 'row' as const,
+  alignItems: 'center' as const,
+  gap: 10,
+  paddingHorizontal: 14,
+};
 
-function Chip({
+/**
+ * Date, Split, Repeat, From savings. Off: a square icon key. On: white, and it
+ * says what it is set to (the group, Monthly). `wide` is the date: always its words.
+ */
+function Opt({
   icon,
   label,
+  a11y,
   on,
+  wide,
   onPress,
   disabled,
 }: {
-  icon: 'cal' | 'split' | 'repeat';
-  label: string;
+  icon: (color: string) => React.ReactNode;
+  label?: string;
+  a11y: string;
   on?: boolean;
+  wide?: boolean;
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const showLabel = wide || (on && !!label);
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ selected: !!on, disabled: !!disabled }}
-      style={({ pressed }) => [
+      a11y={a11y}
+      selected={!!on}
+      scale={0.95}
+      style={[
         {
-          height: 34,
+          height: 46,
+          borderRadius: 14,
+          backgroundColor: on ? C.fg : C.s1,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 6,
-          paddingHorizontal: 10,
-          borderRadius: 9,
-          borderWidth: 1,
-          borderColor: on ? C.fg3 : C.line2,
-          backgroundColor: on ? C.s1 : 'transparent',
-          maxWidth: 200,
+          justifyContent: 'center',
+          gap: 8,
         },
-        pressed && { opacity: 0.6 },
+        showLabel ? { paddingHorizontal: 14, maxWidth: wide ? undefined : 150 } : { width: 46 },
+        wide && { flexGrow: 1, flexBasis: 130, justifyContent: 'flex-start' },
         disabled && { opacity: 0.35 },
-      ]}>
-      <Icon name={icon} size={15} color={on ? C.fg : C.fg2} />
-      <T lines={1} style={{ fontSize: 14, color: on ? C.fg : C.fg2, flexShrink: 1 }}>
-        {label}
-      </T>
-    </Pressable>
+      ]}
+      pressed={{ backgroundColor: on ? '#cfd0d4' : C.s2 }}>
+      {icon(on ? C.on : wide ? C.fg3 : C.fg2)}
+      {showLabel ? (
+        <T lines={1} style={{ fontSize: 14.5, flexShrink: 1, color: on ? C.on : C.fg, fontFamily: on ? F.medium : F.regular }}>
+          {label}
+        </T>
+      ) : null}
+    </Tap>
   );
 }
 
@@ -834,9 +883,9 @@ function SplitEditor({
     <Modal visible={open} animationType="slide" onRequestClose={onCancel} statusBarTranslucent navigationBarTranslucent>
       <Screen>
         <Nav
-          left={{ label: 'Cancel', onPress: onCancel }}
+          left={{ icon: 'x', a11y: 'Cancel', onPress: onCancel }}
           title="Split"
-          right={[{ label: 'Done', strong: true, disabled: !done && !!split, onPress: onClose }]}
+          right={[{ icon: 'ok', a11y: 'Done', primary: true, disabled: !done && !!split, onPress: onClose }]}
         />
         {!uid || groups.length === 0 ? (
           <View style={{ padding: 24, gap: 8, alignItems: 'center' }}>
@@ -844,7 +893,7 @@ function SplitEditor({
             <T v="sub" style={{ textAlign: 'center' }}>
               Start or join a group to split an expense with it.
             </T>
-            <TextAction label="Go to Groups" onPress={onGroups} style={{ marginTop: 8 }} />
+            <Button label="Go to Groups" icon="people" kind="sec" onPress={onGroups} style={{ marginTop: 12 }} />
           </View>
         ) : (
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">

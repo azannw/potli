@@ -1,8 +1,8 @@
-import React, { memo, useCallback, useEffect, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, F } from '../theme';
-import { Icon, IconName } from '../ui';
+import { C } from '../theme';
+import { Icon, IconName, Tap } from '../ui';
 import type { Props, TabKey } from '../nav';
 import ActivityTab from './tabs/Activity';
 import StatsTab from './tabs/Stats';
@@ -66,6 +66,15 @@ export default function Main({ navigation, route }: Props<'Main'>) {
     }
   };
 
+  // The open tab sits on a soft pill that slides to the tab you tap.
+  const at = TABS.findIndex((t) => t.key === tab);
+  const [barW, setBarW] = useState(0);
+  const slide = useRef(new Animated.Value(at)).current;
+  useEffect(() => {
+    Animated.spring(slide, { toValue: at, speed: 16, bounciness: 5, useNativeDriver: true }).start();
+  }, [at, slide]);
+  const cell = barW / TABS.length;
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={{ flex: 1 }}>
@@ -77,22 +86,23 @@ export default function Main({ navigation, route }: Props<'Main'>) {
           ) : null,
         )}
       </View>
-      <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 6) }]} accessibilityRole="tablist">
+      {/* Icons only, like the phone's own dock; each still says its name to TalkBack. */}
+      <View
+        style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}
+        accessibilityRole="tablist"
+        onLayout={(e) => setBarW(e.nativeEvent.layout.width)}>
+        {barW > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.pill, { left: (cell - PILL_W) / 2, transform: [{ translateX: Animated.multiply(slide, cell) }] }]}
+          />
+        ) : null}
         {TABS.map((t) => {
           const on = t.key === tab;
           return (
-            <Pressable
-              key={t.key}
-              onPress={() => go(t.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={t.label}
-              style={({ pressed }) => [styles.item, pressed && !on && { opacity: 0.6 }]}>
+            <Tap key={t.key} onPress={() => go(t.key)} role="tab" selected={on} a11y={t.label} scale={0.86} style={styles.item}>
               <Icon name={t.icon} size={23} color={on ? C.fg : C.fg3} stroke={on ? 1.9 : 1.7} />
-              <Text style={[styles.label, on && { color: C.fg }]} maxFontSizeMultiplier={1.1} numberOfLines={1}>
-                {t.label}
-              </Text>
-            </Pressable>
+            </Tap>
           );
         })}
       </View>
@@ -100,14 +110,17 @@ export default function Main({ navigation, route }: Props<'Main'>) {
   );
 }
 
+const PILL_W = 60;
+const BAR_TOP = 9;
+
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: C.line,
     backgroundColor: C.bg,
-    paddingTop: 7,
+    paddingTop: BAR_TOP,
   },
-  item: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 2 },
-  label: { fontFamily: F.medium, fontSize: 11, color: C.fg3 },
+  item: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center' },
+  pill: { position: 'absolute', top: BAR_TOP, width: PILL_W, height: 36, borderRadius: 18, backgroundColor: C.s2 },
 });

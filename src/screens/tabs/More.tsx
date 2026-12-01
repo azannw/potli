@@ -138,6 +138,12 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
           <Item label="Budget" strong chevron onPress={() => navigation.navigate('Budget')} />
           <Item label="Repeating and favourites" strong chevron onPress={() => navigation.navigate('Repeats')} />
           <Item label="Month starts on" value={ord(s.monthStart)} chevron onPress={() => setSheet('start')} />
+          <Item
+            label="Carry over what is left"
+            sub="Each month starts with last month's leftover"
+            onPress={() => setSettings({ carry: !s.carry })}
+            right={<Switch on={!!s.carry} onChange={(v) => setSettings({ carry: v })} a11y="Carry over what is left" />}
+          />
         </Box>
         <Box>
           <Item

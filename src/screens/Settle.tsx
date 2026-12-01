@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, View } from 'react-native';
-import { C } from '../theme';
-import { Empty, Nav, Row, Screen, T, TextAction } from '../ui';
+import { Alert, ScrollView, Share, View } from 'react-native';
+import { Button, Empty, IconBtn, Nav, Row, Screen } from '../ui';
 import { currentUid, sendReminder, useEntries, useGroup } from '../data';
 import { balances, plain, settleUp } from '../money';
 import { useFmt } from '../parts';
@@ -74,9 +73,6 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         {transfers.length ? (
           <>
-            <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-              Tap a line when it is paid.
-            </T>
             {transfers.map((t, i) => {
               const state = sent[t.from];
               const mine = t.to === me?.id;
@@ -87,18 +83,27 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
                   value={f(t.amount)}
                   last={i === transfers.length - 1}
                   onPress={() => navigation.navigate('Pay', { gid, from: t.from, to: t.to, amount: t.amount })}
+                  style={{ minHeight: 64, paddingRight: 12 }}
                   right={
-                    mine ? (
-                      <View style={{ minWidth: 64, alignItems: 'flex-end' }}>
-                        {state === 'sending' ? (
-                          <ActivityIndicator size="small" color={C.fg3} />
-                        ) : state === 'sent' ? (
-                          <T v="sub">Sent</T>
-                        ) : (
-                          <TextAction label="Remind" onPress={() => remind(t.from, t.amount)} />
-                        )}
-                      </View>
-                    ) : null
+                    // A bell to remind (dim once sent), a tick to mark it paid.
+                    <View style={{ flexDirection: 'row', gap: 8, marginLeft: 4 }}>
+                      {mine ? (
+                        <IconBtn
+                          icon="bell"
+                          kind="tile"
+                          a11y={state === 'sent' ? `Reminder sent to ${name(t.from)}` : `Remind ${name(t.from)}`}
+                          busy={state === 'sending'}
+                          dim={state === 'sent'}
+                          onPress={() => (state === 'sent' ? undefined : remind(t.from, t.amount))}
+                        />
+                      ) : null}
+                      <IconBtn
+                        icon="ok"
+                        kind="tile"
+                        a11y="Mark as paid"
+                        onPress={() => navigation.navigate('Pay', { gid, from: t.from, to: t.to, amount: t.amount })}
+                      />
+                    </View>
                   }
                 />
               );
@@ -107,11 +112,12 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
         ) : (
           <Empty title="Everyone is settled up" />
         )}
-        <TextAction
-          label="Record another payment"
-          muted
+        <Button
+          label="Other payment"
+          icon="plus"
+          kind="sec"
           onPress={() => navigation.navigate('Pay', { gid })}
-          style={{ paddingHorizontal: 16, marginTop: 12, alignSelf: 'flex-start' }}
+          style={{ marginHorizontal: 16, marginTop: 20 }}
         />
       </ScrollView>
     </Screen>

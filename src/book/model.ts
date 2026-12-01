@@ -61,6 +61,11 @@ export interface Txn {
   repeat?: string;
   /** "Adjust balance": moves the account, not counted as spending or income. */
   adjust?: boolean;
+  /**
+   * Expense only: paid with money kept from earlier months. It is still spending,
+   * but it does not pull this month's net or budget below zero.
+   */
+  savings?: boolean;
 }
 
 /** What an entry needs, without date and id: used by repeating and saved entries. */
@@ -106,6 +111,8 @@ export interface Settings {
   remindAt: [number, number];
   /** Asked for the notification permission once (Android 13+). */
   askedNotify?: boolean;
+  /** Each month starts with what was left at the end of the month before. */
+  carry?: boolean;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

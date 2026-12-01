@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, Share, View } from 'react-native';
 import { C } from '../theme';
-import { Big, Empty, Fab, Figures, Head, Label, Nav, Row, Screen, SideBar, T, Tabs, TextAction } from '../ui';
+import { Big, Button, Empty, Fab, Figures, Head, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
 import { currentUid, registerDevice, useEntries, useGroup } from '../data';
 import { balances, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
 import { summaryText } from '../summary';
@@ -152,9 +152,11 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       }}
       ListFooterComponent={
         ready ? (
-          <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 16 }}>
-            {transfers.length ? <TextAction label="Settle up" onPress={() => navigation.navigate('Settle', { gid })} /> : null}
-            <TextAction label="Record a payment" muted onPress={() => navigation.navigate('Pay', { gid })} />
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 20 }}>
+            {transfers.length ? (
+              <Button label="Settle up" icon="xfer" onPress={() => navigation.navigate('Settle', { gid })} style={{ flex: 1 }} />
+            ) : null}
+            <Button label="Payment" icon="plus" kind="sec" onPress={() => navigation.navigate('Pay', { gid })} style={{ flex: 1 }} />
           </View>
         ) : undefined
       }
@@ -210,7 +212,7 @@ export default function Group({ navigation, route }: Props<'Group'>) {
         title={title}
         right={[
           { icon: 'share', a11y: 'Share a summary', onPress: share },
-          { label: 'Invite', strong: true, onPress: () => navigation.navigate('Invite', { gid }) },
+          { icon: 'uplus', a11y: 'Invite people', onPress: () => navigation.navigate('Invite', { gid }) },
         ]}
       />
       <Tabs

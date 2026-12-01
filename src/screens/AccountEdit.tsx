@@ -61,9 +61,9 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
   return (
     <Screen>
       <Nav
-        left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
+        left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title={existing ? 'Edit account' : 'New account'}
-        right={[{ label: 'Save', strong: true, disabled: !canSave, onPress: save }]}
+        right={[{ icon: 'ok', a11y: 'Save', primary: true, disabled: !canSave, onPress: save }]}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 32 }}>

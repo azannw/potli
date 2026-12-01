@@ -3,5 +3,5 @@
     <!-- Window and system bar background, so the app never flashes white on launch. -->
     <color name="app_bg">#111215</color>
     <!-- Adaptive launcher icon background tile. -->
-    <color name="ic_launcher_background">#111215</color>
+    <color name="ic_launcher_background">#ECECEE</color>
 </resources>

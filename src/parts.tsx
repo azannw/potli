@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
-import { Check, Icon, Row, Sheet, T, Tabs } from './ui';
+import { Check, Icon, Potli, Row, Sheet, T, Tabs } from './ui';
 import { useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
@@ -118,9 +118,19 @@ export function TxnRow({
       title={txnTitle(t, n)}
       sub={txnSub(t, n, { date, account: !accountView })}
       value={
-        <T lines={1} style={{ color: muted ? C.fg3 : C.fg }}>
-          {value}
-        </T>
+        t.savings ? (
+          // Paid from savings: a small potli before the amount says so without words.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} accessible accessibilityLabel={`${value}, from savings`}>
+            <Potli size={13} color={C.fg3} />
+            <T lines={1} style={{ color: muted ? C.fg3 : C.fg }}>
+              {value}
+            </T>
+          </View>
+        ) : (
+          <T lines={1} style={{ color: muted ? C.fg3 : C.fg }}>
+            {value}
+          </T>
+        )
       }
       valueSub={valueSub}
       onPress={onPress}

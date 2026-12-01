@@ -7,7 +7,7 @@ import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedAp
 import { C, F } from './src/theme';
 import { useUid } from './src/data';
 import { UidContext } from './src/uid';
-import { Logo, T, TextAction, toast, ToastHost } from './src/ui';
+import { Button, Logo, T, toast, ToastHost } from './src/ui';
 import { askForQuickAddOnce, catchUp, getBook, loadBook, Native, setSettings, syncNotifications, useReady } from './src/book/store';
 import type { Stack } from './src/nav';
 import Main from './src/screens/Main';
@@ -104,7 +104,7 @@ function Lock({ onUnlock }: { onUnlock: () => void }) {
           paddingBottom: insets.bottom,
         }}>
         <Logo size={64} />
-        <TextAction label="Unlock" onPress={ask} />
+        <Button label="Unlock" icon="lock" kind="sec" onPress={ask} style={{ paddingHorizontal: 26, marginTop: 6 }} />
       </View>
     </Modal>
   );
@@ -156,7 +156,7 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
       <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 }}>
         <Logo size={56} />
         <T style={{ color: C.fg2, textAlign: 'center' }}>Something went wrong.</T>
-        <TextAction label="Try again" onPress={() => this.setState({ failed: false })} />
+        <Button label="Try again" kind="sec" onPress={() => this.setState({ failed: false })} style={{ paddingHorizontal: 26 }} />
       </View>
     );
   }
