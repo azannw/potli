@@ -1,45 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Quick add, collapsed: today's spending and one button that opens Add expense. -->
+<!--
+  Quick add, collapsed and expanded: four icons and nothing else, so no amount is
+  ever in the shade. Only RemoteViews-safe views (ImageView, not View, for the dividers).
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="48dp"
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
-    <LinearLayout
+    <ImageView
+        android:id="@+id/activity"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:background="@drawable/notif_press"
+        android:contentDescription="Activity"
+        android:scaleType="center"
+        android:src="@drawable/notif_activity" />
 
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+    <ImageView
+        android:layout_width="1dp"
+        android:layout_height="20dp"
+        android:background="@color/notif_divider"
+        android:importantForAccessibility="no" />
 
-        <TextView
-            android:id="@+id/text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textAppearance="@style/TextAppearance.Compat.Notification" />
-    </LinearLayout>
+    <ImageView
+        android:id="@+id/search"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:background="@drawable/notif_press"
+        android:contentDescription="Search"
+        android:scaleType="center"
+        android:src="@drawable/notif_search" />
 
-    <TextView
+    <ImageView
+        android:layout_width="1dp"
+        android:layout_height="20dp"
+        android:background="@color/notif_divider"
+        android:importantForAccessibility="no" />
+
+    <ImageView
+        android:id="@+id/groups"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:background="@drawable/notif_press"
+        android:contentDescription="Groups"
+        android:scaleType="center"
+        android:src="@drawable/notif_groups" />
+
+    <ImageView
+        android:layout_width="1dp"
+        android:layout_height="20dp"
+        android:background="@color/notif_divider"
+        android:importantForAccessibility="no" />
+
+    <ImageView
         android:id="@+id/add"
-        android:layout_width="wrap_content"
-        android:layout_height="36dp"
-        android:layout_marginStart="12dp"
-        android:background="@drawable/notif_button"
-        android:contentDescription="Add expense"
-        android:gravity="center"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:text="+ Add"
-        android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
-        android:textSize="14sp" />
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:background="@drawable/notif_press"
+        android:contentDescription="Add an entry"
+        android:scaleType="center"
+        android:src="@drawable/notif_add" />
 </LinearLayout>

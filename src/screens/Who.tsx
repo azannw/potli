@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView } from 'react-native';
+import { StackActions } from '@react-navigation/native';
 import { C } from '../theme';
 import { Nav, Row, Screen, T } from '../ui';
 import { claimMember, currentUid, useGroup } from '../data';
@@ -16,7 +17,9 @@ export default function Who({ navigation, route }: Props<'Who'>) {
     setBusy(m.id);
     try {
       await claimMember(gid, m.id);
-      navigation.reset({ index: 1, routes: [{ name: 'Main', params: { tab: 'groups' } }, { name: 'Group', params: { gid } }] });
+      // Main keeps its key, so its tabs keep their scroll and month. Back from the group lands on Groups.
+      navigation.dispatch(StackActions.popTo('Main', { tab: 'groups' }));
+      navigation.navigate('Group', { gid, name: group?.name });
     } catch {
       setBusy(null);
       Alert.alert('Could not join', 'Check your internet and try again.');
@@ -45,7 +48,7 @@ export default function Who({ navigation, route }: Props<'Who'>) {
           <Row
             key={m.id}
             title={m.name}
-            sub={m.uid ? 'Joined on another phone. Tap if this is you.' : undefined}
+            sub={m.uid ? 'Joined' : undefined}
             onPress={busy ? undefined : () => pick(m)}
             chevron={!busy}
             right={busy === m.id ? <ActivityIndicator color={C.fg} /> : null}

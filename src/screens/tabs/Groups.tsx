@@ -16,7 +16,7 @@ function GroupRow({ group, onPress, last }: { group: Group; onPress: () => void;
   return (
     <Row
       title={group.name}
-      sub={`${people} · ${v > 0 ? 'you get back' : v < 0 ? 'you owe' : "you're settled"}`}
+      sub={`${people} · ${v > 0 ? 'you get back' : v < 0 ? 'you owe' : 'settled up'}`}
       value={<T style={{ color: v === 0 ? C.fg3 : C.fg }}>{v === 0 ? '0' : hide ? f(v) : v < 0 ? `${MINUS}${f(-v)}` : f(v)}</T>}
       chevron
       onPress={onPress}
@@ -29,12 +29,14 @@ export default function Groups({ navigation }: { navigation: NativeStackNavigati
   const { uid, error } = useUidCtx();
   const { groups, loading } = useGroups(uid);
 
-  const right = uid
-    ? [
-        { label: 'Join', onPress: () => navigation.navigate('Join') },
-        { icon: 'plus' as const, a11y: 'New group', onPress: () => navigation.navigate('NewGroup') },
-      ]
-    : [];
+  // With no groups yet the two choices are on the page itself, so the bar stays empty.
+  const right =
+    uid && !loading && groups.length
+      ? [
+          { label: 'Join', onPress: () => navigation.navigate('Join') },
+          { icon: 'plus' as const, a11y: 'New group', onPress: () => navigation.navigate('NewGroup') },
+        ]
+      : [];
 
   return (
     <Screen>
@@ -53,9 +55,6 @@ export default function Groups({ navigation }: { navigation: NativeStackNavigati
         </View>
       ) : groups.length === 0 ? (
         <ScrollView contentContainerStyle={{ paddingTop: 8 }}>
-          <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 14, fontSize: 14, lineHeight: 20, color: C.fg2 }}>
-            Share costs with flatmates or friends. Everyone in a group sees the same balances.
-          </T>
           <Box>
             <Item label="Start a group" strong chevron onPress={() => navigation.navigate('NewGroup')} />
             <Item label="Join with a code" strong chevron onPress={() => navigation.navigate('Join')} />
@@ -64,7 +63,7 @@ export default function Groups({ navigation }: { navigation: NativeStackNavigati
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           {groups.map((g, i) => (
-            <GroupRow key={g.id} group={g} last={i === groups.length - 1} onPress={() => navigation.navigate('Group', { gid: g.id })} />
+            <GroupRow key={g.id} group={g} last={i === groups.length - 1} onPress={() => navigation.navigate('Group', { gid: g.id, name: g.name })} />
           ))}
         </ScrollView>
       )}

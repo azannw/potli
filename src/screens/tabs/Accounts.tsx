@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C } from '../../theme';
 import { Big, Figures, Head, Nav, Row, Screen, T } from '../../ui';
-import { setSettings, useBook } from '../../book/store';
+import { useBook } from '../../book/store';
 import { ACCOUNT_GROUPS } from '../../book/model';
 import { balances, netWorth, nextDue, shortDate } from '../../book/calc';
 import { useFmt, MINUS } from '../../parts';
@@ -26,7 +26,7 @@ function GroupLine({ group, onPress, last }: { group: Group; onPress: () => void
   return (
     <Row
       title={group.name}
-      sub={v > 0 ? 'Owed to you' : v < 0 ? 'You owe' : "You're settled"}
+      sub={v > 0 ? 'You get back' : v < 0 ? 'You owe' : 'Settled up'}
       value={
         <T style={{ color: v === 0 ? C.fg3 : C.fg }}>{hide ? f(v) : v < 0 ? `${MINUS}${f(-v)}` : f(v)}</T>
       }
@@ -38,7 +38,7 @@ function GroupLine({ group, onPress, last }: { group: Group; onPress: () => void
 
 export default function Accounts({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
-  const { f, hide } = useFmt();
+  const { f } = useFmt();
   const { uid } = useUidCtx();
   const { groups } = useGroups(uid);
   const [showHidden, setShowHidden] = useState(false);
@@ -52,10 +52,7 @@ export default function Accounts({ navigation }: { navigation: NativeStackNaviga
       <Nav
         root
         title="Accounts"
-        right={[
-          { icon: hide ? 'eyeOff' : 'eye', a11y: hide ? 'Show amounts' : 'Hide amounts', onPress: () => setSettings({ hide: !hide }) },
-          { icon: 'plus', a11y: 'New account', onPress: () => navigation.navigate('AccountEdit') },
-        ]}
+        right={[{ icon: 'plus', a11y: 'New account', onPress: () => navigation.navigate('AccountEdit') }]}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
@@ -103,7 +100,7 @@ export default function Accounts({ navigation }: { navigation: NativeStackNaviga
           <View style={{ marginTop: 6 }}>
             <Head left="In groups" right="Not in net worth" />
             {groups.map((g, i) => (
-              <GroupLine key={g.id} group={g} last={i === groups.length - 1} onPress={() => navigation.navigate('Group', { gid: g.id })} />
+              <GroupLine key={g.id} group={g} last={i === groups.length - 1} onPress={() => navigation.navigate('Group', { gid: g.id, name: g.name })} />
             ))}
           </View>
         ) : null}

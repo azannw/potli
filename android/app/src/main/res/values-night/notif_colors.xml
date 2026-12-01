@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick-add notification on a dark shade. -->
+<resources>
+    <color name="notif_icon">#ECECEE</color>
+    <color name="notif_divider">#2EFFFFFF</color>
+    <color name="notif_press">#33FFFFFF</color>
+</resources>

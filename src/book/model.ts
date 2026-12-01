@@ -106,8 +106,6 @@ export interface Settings {
   remindAt: [number, number];
   /** Asked for the notification permission once (Android 13+). */
   askedNotify?: boolean;
-  /** The group that was open when the app was last used; the app opens there next time. */
-  openGroup?: string;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

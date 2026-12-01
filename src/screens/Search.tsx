@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { C } from '../theme';
-import { Empty, Head, Icon, Input, Nav, Screen, Tabs } from '../ui';
+import { Empty, Field, Head, Icon, Nav, Screen, Tabs, s as ui } from '../ui';
 import { useBook } from '../book/store';
 import type { Kind } from '../book/model';
 import { matches, sortTxns, statAmount } from '../book/calc';
@@ -34,14 +34,15 @@ export default function Search({ navigation }: Props<'Search'>) {
       <Nav back={() => navigation.goBack()} title="Search" />
       <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
         <View style={{ justifyContent: 'center' }}>
-          <Input
+          {/* Focused once the screen has slid in, so the keyboard does not open mid-slide. */}
+          <Field
             value={q}
             onChangeText={setQ}
             placeholder="Note, category, account or amount"
-            autoFocus
+            focusDelay={350}
             returnKeyType="search"
             accessibilityLabel="Search entries"
-            style={{ paddingLeft: 40 }}
+            style={[ui.input, { paddingVertical: 0, borderBottomWidth: 0, paddingLeft: 40 }]}
           />
           <View style={{ position: 'absolute', left: 12 }} pointerEvents="none">
             <Icon name="search" size={19} color={C.fg3} />
@@ -66,7 +67,7 @@ export default function Search({ navigation }: Props<'Search'>) {
           found.length ? (
             <Head
               left={`${found.length} ${found.length === 1 ? 'entry' : 'entries'}${found.length > LIMIT ? `, newest ${LIMIT} shown` : ''}`}
-              right={[spent ? `${f(spent)} spent` : '', earned ? `${f(earned)} in` : ''].filter(Boolean).join(' · ')}
+              right={[spent ? `Expenses ${f(spent)}` : '', earned ? `Income ${f(earned)}` : ''].filter(Boolean).join(' · ')}
             />
           ) : undefined
         }

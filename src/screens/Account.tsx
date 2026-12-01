@@ -3,7 +3,7 @@ import { SectionList, View } from 'react-native';
 import { C } from '../theme';
 import { Big, Empty, Field, Head, Line, Nav, Screen, Sheet, T, TextAction, toast } from '../ui';
 import { addTxn, saveAccount, useBook } from '../book/store';
-import { balances, effectOn, periodAt, shiftPeriod, sortTxns, today } from '../book/calc';
+import { effectOn, periodAt, shiftPeriod, sortTxns, today } from '../book/calc';
 import { MINUS, TxnRow, useFmt } from '../parts';
 import { parseSigned, plain, typingSigned } from '../money';
 import type { Txn } from '../book/model';
@@ -24,28 +24,42 @@ export default function Account({ navigation, route }: Props<'Account'>) {
     if (!a) navigation.goBack();
   }, [a, navigation]);
 
-  const bal = useMemo(() => balances(book)[id] ?? 0, [book, id]);
-  const cur = periodAt(now, startDay);
-  const six = useMemo(() => [-5, -4, -3, -2, -1, 0].map((n) => shiftPeriod(cur, n, startDay)), [cur.start, startDay]); // eslint-disable-line react-hooks/exhaustive-deps
-  const line = useMemo(() => six.map((q) => balances(book, q.end)[id] ?? 0), [six, book, id]);
+  const six = useMemo(() => {
+    const cur = periodAt(now, startDay);
+    return [-5, -4, -3, -2, -1, 0].map((n) => shiftPeriod(cur, n, startDay));
+  }, [now, startDay]);
 
-  const sections = useMemo(() => {
-    const mine = sortTxns(book.txns.filter((t) => t.account === id || t.to === id));
+  // One pass over this account's entries gives the balance, the six month-end
+  // points of the line and the month sections, instead of seven passes over every
+  // entry in the book plus a month lookup per entry.
+  const startBal = a?.start;
+  const { bal, line, sections } = useMemo(() => {
+    const ends = six.map((q) => q.end);
+    let total = startBal ?? 0;
+    const points = ends.map(() => total);
     const out: Array<{ key: string; title: string; inSum: number; outSum: number; data: Txn[] }> = [];
-    for (const t of mine) {
-      const q = periodAt(t.date, startDay);
-      let sec = out[out.length - 1];
-      if (!sec || sec.key !== q.start) {
-        sec = { key: q.start, title: `${q.label} ${q.year}`, inSum: 0, outSum: 0, data: [] };
-        out.push(sec);
-      }
+    let lo = '';
+    let hi = '';
+    for (const t of sortTxns(book.txns.filter((x) => x.account === id || x.to === id))) {
       const v = effectOn(t, id);
+      total += v;
+      for (let i = 0; i < ends.length; i++) if (t.date <= ends[i]) points[i] += v;
+      let sec = out[out.length - 1];
+      if (!sec || t.date < lo || t.date > hi) {
+        const q = periodAt(t.date, startDay);
+        lo = q.start;
+        hi = q.end;
+        if (!sec || sec.key !== q.start) {
+          sec = { key: q.start, title: `${q.label} ${q.year}`, inSum: 0, outSum: 0, data: [] };
+          out.push(sec);
+        }
+      }
       if (v > 0) sec.inSum += v;
       else sec.outSum -= v;
       sec.data.push(t);
     }
-    return out;
-  }, [book.txns, id, startDay]);
+    return { bal: startBal === undefined ? 0 : total, line: startBal === undefined ? ends.map(() => 0) : points, sections: out };
+  }, [book.txns, id, startBal, six, startDay]);
 
   if (!a) return <Screen />;
 
@@ -69,7 +83,7 @@ export default function Account({ navigation, route }: Props<'Account'>) {
     } else {
       addTxn({ kind: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), date: now, account: id, note: '', adjust: true });
     }
-    toast(`${a.name} set to ${money(target)}`);
+    toast(`${a.name} set to Rs ${money(target)}`);
   };
 
   const header = (
@@ -126,8 +140,8 @@ export default function Account({ navigation, route }: Props<'Account'>) {
       <Sheet open={adjust} onClose={() => setAdjust(false)} title="Adjust balance" right={{ label: 'Save', onPress: saveAdjust }} keyboard>
         <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
           <T v="sub" style={{ lineHeight: 18 }}>
-            {isCard ? 'Type what you owe on the card now.' : `Type what ${a.name} really has now. Start with a minus if it is below zero.`} The difference is added as an
-            adjustment, not as spending or income.
+            {isCard ? 'Type what you owe on the card now.' : `Type what ${a.name} has now, with a minus if below zero.`} The
+            difference is saved as an adjustment, not as spending or income.
           </T>
           <Field
             value={real}

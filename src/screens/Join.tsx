@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
-import { InputRef, Nav, Screen, T, TextAction } from '../ui';
+import { Field, InputRef, Nav, Screen, T, TextAction } from '../ui';
 import { cleanCode, currentUid, findGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -29,7 +29,7 @@ export default function Join({ navigation }: Props<'Join'>) {
     try {
       const group = await findGroup(code);
       if (!group) setError('No group has this code');
-      else if (group.memberUids.includes(currentUid())) navigation.replace('Group', { gid: group.id });
+      else if (group.memberUids.includes(currentUid())) navigation.replace('Group', { gid: group.id, name: group.name });
       else navigation.replace('Who', { gid: group.id });
     } catch (e: any) {
       // The rules refuse anything that is not a real code, the same as "no group".
@@ -51,9 +51,6 @@ export default function Join({ navigation }: Props<'Join'>) {
         title="Join a group"
         right={[{ label: busy ? 'Finding…' : 'Join', strong: true, disabled: code.length !== 9 || busy, onPress: join }]}
       />
-      <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 14, lineHeight: 20, color: C.fg2 }}>
-        Type the code from the person who started the group.
-      </T>
       <Pressable
         onPress={() => input.current?.focus()}
         accessibilityLabel={`Group code, ${code.length} of 9 typed`}
@@ -83,11 +80,11 @@ export default function Join({ navigation }: Props<'Join'>) {
             })}
           </View>
         ))}
-        <TextInput
+        <Field
           ref={input}
           value={code}
           onChangeText={set}
-          autoFocus
+          focusDelay={350}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           autoCapitalize="characters"

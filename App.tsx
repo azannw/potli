@@ -39,34 +39,34 @@ const theme = {
 // Locks again after this long in the background.
 const RELOCK_MS = 30_000;
 
-/** hisaab://add/expense (from the quick-add notification) opens Add; anything else just opens the app. */
+/**
+ * The quick-add notification's icons arrive as hisaab:// links: add/<kind>, activity,
+ * search and groups. hisaab://home (the notification itself) just opens the app.
+ */
 function routeUrl(url: string | null) {
   if (!url || !nav.isReady()) return;
-  const m = /^hisaab:\/\/add\/(expense|income|transfer)/.exec(url);
-  if (!m) return;
-  const kind = m[1] as 'expense' | 'income' | 'transfer';
   const cur = nav.getCurrentRoute();
-  if (cur?.name === 'Add') nav.dispatch(StackActions.replace('Add', { kind }));
-  else nav.navigate('Add', { kind });
+  const add = /^hisaab:\/\/add\/(expense|income|transfer)/.exec(url);
+  if (add) {
+    const kind = add[1] as 'expense' | 'income' | 'transfer';
+    if (cur?.name === 'Add') nav.dispatch(StackActions.replace('Add', { kind }));
+    else nav.navigate('Add', { kind });
+    return;
+  }
+  const tab = /^hisaab:\/\/(activity|groups)$/.exec(url);
+  if (tab) {
+    nav.navigate('Main', { tab: tab[1] as 'activity' | 'groups' });
+    return;
+  }
+  if (url === 'hisaab://search' && cur?.name !== 'Search') nav.navigate('Search');
 }
 
 function openGroup(gid?: string) {
   if (!gid || !nav.isReady()) return;
-  // A fresh stack, so Back from the group always lands on Groups and never on a copy.
-  nav.reset({ index: 1, routes: [{ name: 'Main', params: { tab: 'groups' } }, { name: 'Group', params: { gid } }] });
-}
-
-/** Open inside the last group if that is where the app was left. */
-function startState() {
-  const gid = getBook().settings.openGroup;
-  if (!gid) return undefined;
-  return {
-    index: 1,
-    routes: [
-      { name: 'Main' as const, params: { tab: 'groups' as const } },
-      { name: 'Group' as const, params: { gid } },
-    ],
-  };
+  // Back to Main (the same one, so its tabs keep their place) on Groups, then the
+  // group on top: Back from the group always lands on Groups and never on a copy.
+  nav.dispatch(StackActions.popTo('Main', { tab: 'groups' }));
+  nav.navigate('Group', { gid });
 }
 
 function Splash() {
@@ -119,7 +119,8 @@ function Banner({ note, onPress }: { note: Note; onPress: () => void }) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={{
+      style={({ pressed }) => ({
+        opacity: pressed ? 0.85 : 1,
         position: 'absolute',
         top: insets.top + 8,
         left: 12,
@@ -130,7 +131,7 @@ function Banner({ note, onPress }: { note: Note; onPress: () => void }) {
         paddingVertical: 12,
         borderWidth: 0.5,
         borderColor: C.line2,
-      }}>
+      })}>
       <T v="medium" style={{ fontFamily: F.semibold }} lines={1}>
         {note.title}
       </T>
@@ -253,10 +254,16 @@ export default function App() {
           <Splash />
         ) : (
           <Guard>
-            <NavigationContainer ref={nav} theme={theme} onReady={onReady} initialState={startState()}>
+            <NavigationContainer ref={nav} theme={theme} onReady={onReady}>
               <Nav.Navigator
                 initialRouteName="Main"
-                screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: C.bg } }}>
+                screenOptions={{
+                  headerShown: false,
+                  animation: 'slide_from_right',
+                  contentStyle: { backgroundColor: C.bg },
+                  // Screens under the top one stop re-rendering until they show again.
+                  freezeOnBlur: true,
+                }}>
                 <Nav.Screen name="Main" component={Main} options={{ animation: 'fade' }} />
                 <Nav.Screen name="Add" component={Add} options={{ animation: 'slide_from_bottom' }} />
                 <Nav.Screen name="Cat" component={Cat} />

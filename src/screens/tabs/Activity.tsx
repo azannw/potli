@@ -5,7 +5,7 @@ import { C } from '../../theme';
 import { Empty, Fab, Figures, Head, Nav, Screen } from '../../ui';
 import { didLoadFail, setSettings, useBook, useToday } from '../../book/store';
 import type { Txn } from '../../book/model';
-import { byDay, dayHead, inRange, periodAt, shiftPeriod, totals, counts, statAmount, parts, iso, daysIn, namedPeriod, monthDiff } from '../../book/calc';
+import { byDay, dayHead, inRange, periodAt, shiftPeriod, totals, counts, statAmount, parts, namedPeriod, monthDiff } from '../../book/calc';
 import { CalendarGrid, compact, MonthSheet, MonthTitle, TxnRow, useFmt } from '../../parts';
 import type { Stack, TabKey } from '../../nav';
 
@@ -89,7 +89,7 @@ export default function Activity({
         items={[
           { label: 'Income', value: f(tot.income) },
           { label: 'Expenses', value: f(tot.expense) },
-          { label: 'Balance', value: f(tot.income - tot.expense) },
+          { label: 'Net', value: f(tot.income - tot.expense) },
         ]}
       />
       {view === 'cal' ? (
@@ -144,7 +144,7 @@ export default function Activity({
             ) : empty ? (
               <Empty
                 title="No entries yet"
-                sub="Tap + to add what you spend or earn. Set your account balances first so the totals match."
+                sub="Set your account balances first so the totals match."
                 action={{ label: 'Set account balances', onPress: () => goTab('accounts') }}
               />
             ) : view === 'cal' ? (

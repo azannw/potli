@@ -4,6 +4,7 @@ import { C } from '../theme';
 import { Empty, Nav, Row, Screen, T, TextAction } from '../ui';
 import { currentUid, sendReminder, useEntries, useGroup } from '../data';
 import { balances, plain, settleUp } from '../money';
+import { useFmt } from '../parts';
 import type { Props } from '../nav';
 
 type Sent = Record<string, 'sending' | 'sent'>;
@@ -14,6 +15,7 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
   const { entries } = useEntries(gid);
   const [sent, setSent] = useState<Sent>({});
   const uid = currentUid();
+  const { f } = useFmt();
 
   const members = useMemo(() => group?.members ?? [], [group]);
   const me = members.find((m) => m.uid === uid);
@@ -82,7 +84,7 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
                 <Row
                   key={`${t.from}-${t.to}`}
                   title={line(t.from, t.to)}
-                  value={plain(t.amount)}
+                  value={f(t.amount)}
                   last={i === transfers.length - 1}
                   onPress={() => navigation.navigate('Pay', { gid, from: t.from, to: t.to, amount: t.amount })}
                   right={

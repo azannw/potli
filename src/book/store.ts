@@ -17,8 +17,7 @@ import {
   type Settings,
   type Txn,
 } from './model';
-import { daysIn, dueRepeats, periodAt, shiftPeriod, today, totals } from './calc';
-import { plain } from '../money';
+import { daysIn, dueRepeats, today } from './calc';
 
 export interface NativeApi {
   load(name: string): Promise<string | null>;
@@ -54,6 +53,15 @@ export const isReady = () => ready;
 /** The whole book; screens derive what they need with useMemo. */
 export function useBook(): Book {
   return useSyncExternalStore(subscribe, getBook);
+}
+
+/**
+ * One part of the book. The component re-renders only when that part changes,
+ * not on every save: list rows use it so a new entry does not redraw every row.
+ * `pick` must return a stored value (a field, an array from the book), never a new object.
+ */
+export function useBookValue<T>(pick: (b: Book) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(book));
 }
 
 export function useReady(): boolean {
@@ -180,7 +188,6 @@ export function cleanBook(raw: any): Book | null {
         : base.settings.remindAt,
     last: rs.last && typeof rs.last === 'object' ? rs.last : {},
     ...(rs.askedNotify === true ? { askedNotify: true } : {}),
-    ...(isId(rs.openGroup) ? { openGroup: rs.openGroup } : {}),
   };
   return {
     v: 1,
@@ -217,9 +224,28 @@ async function flush() {
   saving = false;
 }
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Written a moment after the change, not inside the tap that made it, so turning
+ * the whole book into JSON never delays the screen that opens next. Leaving the
+ * app writes at once (see the AppState listener below).
+ */
 function persist() {
   dirty = true;
-  if (!saving) flush();
+  if (saveTimer || saving) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    flush();
+  }, 150);
+}
+
+function saveNow() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (dirty && !saving) flush();
 }
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -297,25 +323,12 @@ export function catchUp() {
 export function syncNotifications() {
   if (!Native || !ready) return;
   const s = book.settings;
-  const now = today();
-  const p = periodAt(now, s.monthStart);
-  const np = shiftPeriod(p, 1, s.monthStart);
-  const day = totals(book.txns, now, now).expense;
-  const month = totals(book.txns, p.start, p.end).expense;
   let lastCreated = 0;
   for (const t of book.txns) if (t.created > lastCreated && !t.repeat) lastCreated = t.created;
-  // With the app locked, amounts stay out of the notification shade too.
-  const hide = s.hide || s.lock;
   Native.setPrivate?.(s.lock);
+  // The quick-add notification is icons only: no amount ever goes to the shade.
   Native.sync({
     quickAdd: s.quickAdd,
-    title: hide ? 'Hisaab' : `Today: Rs ${plain(day)} spent`,
-    text: hide ? 'Add an entry' : `${p.label}: Rs ${plain(month)} spent`,
-    date: now,
-    periodEnd: p.end,
-    zeroTitle: hide ? 'Hisaab' : 'Today: Rs 0 spent',
-    nextText: hide ? 'Add an entry' : `${np.label}: Rs 0 spent`,
-    nextEnd: np.end,
     lastLogged: lastCreated ? today(new Date(lastCreated)) : null,
     reminder: s.reminder,
     hour: s.remindAt[0],
@@ -429,6 +442,7 @@ export function moveCategory(id: string, dir: -1 | 1) {
 
 export function setBudget(cat: string | 'total', amount: number | null) {
   if (cat === 'total') {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { total: _drop, ...rest } = book.budget;
     commit({ ...book, budget: amount ? { ...rest, total: amount } : rest });
     return;
@@ -498,6 +512,7 @@ function checkDay() {
 
 AppState.addEventListener('change', (s) => {
   if (s === 'active') checkDay();
+  else saveNow();
 });
 
 /** Today's date. It moves on at midnight and when the app comes back, so a screen left open never shows yesterday. */
@@ -525,17 +540,4 @@ export async function askForQuickAddOnce() {
   const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => null);
   const ok = r === PermissionsAndroid.RESULTS.GRANTED;
   setSettings({ askedNotify: true, ...(ok ? {} : { quickAdd: false }) });
-}
-
-/**
- * Where to open next time: inside the last group if that is where the person was,
- * on Activity if they were on their own money. Only writes when it changes.
- */
-export function rememberGroup(gid: string | null) {
-  const cur = book.settings.openGroup ?? null;
-  if (cur === gid || !ready) return;
-  const settings = { ...book.settings };
-  if (gid) settings.openGroup = gid;
-  else delete settings.openGroup;
-  commit({ ...book, settings });
 }

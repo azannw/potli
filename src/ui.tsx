@@ -12,6 +12,7 @@ import {
   TextInput,
   TextInputProps,
   TextStyle,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -217,7 +218,7 @@ export function Tabs<K extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             hitSlop={{ top: 6, bottom: 2, left: 8, right: 8 }}
-            style={s.tab}>
+            style={({ pressed }) => [s.tab, pressed && !on && { opacity: 0.6 }]}>
             <Text style={[s.tabText, on && s.tabOn]} maxFontSizeMultiplier={1.3}>
               {t.label}
             </Text>
@@ -376,7 +377,7 @@ export function Item({
   onPress,
   chevron,
   right,
-  strong,
+  strong: _strong,
   danger,
   disabled,
   sub,
@@ -650,16 +651,24 @@ export function Sheet({
   keyboard?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
   const [shown, setShown] = useState(open);
   const a = useRef(new Animated.Value(0)).current;
+  const slideIn = () =>
+    Animated.timing(a, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
 
   useEffect(() => {
     if (open) {
-      setShown(true);
-      Animated.timing(a, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      // A new window starts sliding once it is on screen (onShow); one still
+      // closing just turns around.
+      if (shown) slideIn();
+      else setShown(true);
     } else if (shown) {
-      Animated.timing(a, { toValue: 0, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() =>
-        setShown(false),
+      Animated.timing(a, { toValue: 0, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(
+        ({ finished }) => {
+          // Reopened while closing: the opening animation stopped this one, keep the window.
+          if (finished) setShown(false);
+        },
       );
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -674,7 +683,7 @@ export function Sheet({
         style={[
           s.sheet,
           { paddingBottom: Math.max(insets.bottom, 12) + 8 },
-          { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [500, 0] }) }] },
+          { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [winH, 0] }) }] },
         ]}>
         <View style={s.grab} />
         {title || right ? (
@@ -690,7 +699,16 @@ export function Sheet({
     </View>
   );
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+      onShow={() => {
+        if (open) slideIn();
+      }}
+      statusBarTranslucent
+      navigationBarTranslucent>
       {keyboard ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {body}
@@ -724,10 +742,7 @@ export function Tiles<T extends { id: string; name: string }>({
             onPress={() => onPick(it)}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            style={({ pressed }) => [
-              s.tile,
-              { width: `${100 / cols}%` },
-            ]}>
+            style={[s.tile, { width: `${100 / cols}%` }]}>
             {({ pressed }) => (
               <View style={[s.tileIn, on && { backgroundColor: C.fg }, pressed && !on && { backgroundColor: C.line2 }]}>
                 <Text
@@ -902,7 +917,9 @@ export function ToastHost() {
       Animated.timing(a, { toValue: 1, duration: 160, useNativeDriver: true }).start();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
-        Animated.timing(a, { toValue: 0, duration: 160, useNativeDriver: true }).start(() => setMsg(null));
+        Animated.timing(a, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => {
+          if (finished) setMsg(null);
+        });
       }, m.action ? 5000 : 2600);
     };
     return () => {

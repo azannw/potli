@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
-import { Box, Choices, Input, Item, Label, Nav, Screen, Sheet, Switch, T } from '../ui';
+import { Box, Choices, Field, Input, Item, Label, Nav, Screen, Sheet, Switch, T, s as ui } from '../ui';
 import { accountInUse, deleteAccount, saveAccount, useBook } from '../book/store';
 import { ACCOUNT_GROUPS, type AccountGroup } from '../book/model';
-import { parseSigned, plain, typingSigned } from '../money';
+import { parseSigned, typingSigned } from '../money';
 import { balances } from '../book/calc';
+import { useFmt } from '../parts';
 import type { Props } from '../nav';
 
 const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -13,6 +14,7 @@ const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2
 export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>) {
   const id = route.params?.id;
   const book = useBook();
+  const { f } = useFmt();
   const existing = id ? book.accounts.find((a) => a.id === id) : undefined;
   const [name, setName] = useState(existing?.name ?? '');
   const [group, setGroup] = useState<AccountGroup>(existing?.group ?? 'bank');
@@ -44,7 +46,7 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
   const remove = () => {
     if (!id) return;
     const left = balances(book)[id] ?? 0;
-    Alert.alert(`Delete ${existing?.name}?`, left !== 0 ? `It holds Rs ${left < 0 ? '\u2212' : ''}${plain(left)}, which leaves your net worth.` : 'This cannot be undone.', [
+    Alert.alert(`Delete ${existing?.name}?`, left !== 0 ? `It holds Rs ${f(left)}, which leaves your net worth.` : 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -66,7 +68,16 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 32 }}>
           <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 6 }}>
-            <Input value={name} onChangeText={setName} placeholder="Name, for example Meezan or JazzCash" maxLength={30} autoFocus={!existing} accessibilityLabel="Account name" />
+            {/* A new account's name is focused once the screen has slid up, not during the slide. */}
+            <Field
+              value={name}
+              onChangeText={setName}
+              placeholder="Name, for example Meezan or JazzCash"
+              maxLength={30}
+              focusDelay={existing ? undefined : 350}
+              accessibilityLabel="Account name"
+              style={[ui.input, { paddingVertical: 0, borderBottomWidth: 0 }]}
+            />
             {taken ? (
               <T v="sub" style={{ color: C.warn, paddingHorizontal: 4 }}>
                 You already have an account with this name
@@ -87,8 +98,8 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
           </Box>
           {!existing ? (
             <>
-              <Label>{isCard ? 'Amount owed on the card now' : 'Balance now (start with a minus if below zero)'}</Label>
-              <View style={{ paddingHorizontal: 12 }}>
+              <Label>{isCard ? 'Amount owed on the card now' : 'Balance now'}</Label>
+              <View style={{ paddingHorizontal: 12, gap: 6 }}>
                 <Input
                   value={amount}
                   onChangeText={(t) => setAmount(isCard ? typingSigned(t).replace('-', '') : typingSigned(t))}
@@ -96,6 +107,11 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
                   keyboardType="numbers-and-punctuation"
                   accessibilityLabel={isCard ? 'Amount owed' : 'Balance now'}
                 />
+                {!isCard ? (
+                  <T v="sub" style={{ paddingHorizontal: 4 }}>
+                    Use a minus if it is below zero.
+                  </T>
+                ) : null}
               </View>
             </>
           ) : null}

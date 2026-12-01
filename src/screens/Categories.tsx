@@ -82,45 +82,43 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
               There is already one with this name
             </T>
           ) : null}
-          {current && inUse ? (
-            <T v="sub" style={{ marginTop: 10, lineHeight: 18 }}>
-              Entries use it, so it cannot be deleted. Hide it to keep it off the Add screen.
-            </T>
-          ) : null}
           {current ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 4, marginTop: 16 }}>
-              <TextAction label="Move up" muted disabled={index <= 0} onPress={() => (keepName(), moveCategory(current.id, -1))} />
-              <TextAction label="Move down" muted disabled={index >= list.length - 1} onPress={() => (keepName(), moveCategory(current.id, 1))} />
-              <TextAction
-                label={current.hidden ? 'Show' : 'Hide'}
-                muted
-                disabled={!current.hidden && visible <= 1}
-                onPress={() => {
-                  saveCategory({ ...current, name: canSave ? name.trim() : current.name, hidden: current.hidden ? undefined : true });
-                  setEdit(null);
-                }}
-              />
-              {!inUse ? (
+            <>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 4, marginTop: 16 }}>
+                <TextAction label="Move up" muted disabled={index <= 0} onPress={() => (keepName(), moveCategory(current.id, -1))} />
+                <TextAction label="Move down" muted disabled={index >= list.length - 1} onPress={() => (keepName(), moveCategory(current.id, 1))} />
                 <TextAction
-                  label="Delete"
-                  danger
+                  label={current.hidden ? 'Show' : 'Hide'}
+                  muted
                   disabled={!current.hidden && visible <= 1}
-                  onPress={() =>
-                    Alert.alert(`Delete ${current.name}?`, 'No entries use it, so nothing else changes.', [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Delete',
-                        style: 'destructive',
-                        onPress: () => {
-                          deleteCategory(current.id);
-                          setEdit(null);
-                        },
-                      },
-                    ])
-                  }
+                  onPress={() => {
+                    saveCategory({ ...current, name: canSave ? name.trim() : current.name, hidden: current.hidden ? undefined : true });
+                    setEdit(null);
+                  }}
                 />
-              ) : null}
-            </View>
+              </View>
+              <TextAction
+                label="Delete"
+                danger={!inUse}
+                muted={inUse}
+                disabled={inUse || (!current.hidden && visible <= 1)}
+                style={{ marginTop: 20, alignSelf: 'flex-start' }}
+                onPress={() =>
+                  Alert.alert(`Delete ${current.name}?`, 'No entries use it, so nothing else changes.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () => {
+                        deleteCategory(current.id);
+                        setEdit(null);
+                      },
+                    },
+                  ])
+                }
+              />
+              {inUse ? <T v="sub">In use. Hide it instead.</T> : null}
+            </>
           ) : null}
         </View>
       </Sheet>

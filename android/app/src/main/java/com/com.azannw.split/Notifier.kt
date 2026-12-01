@@ -20,9 +20,8 @@ import java.util.Locale
 
 /**
  * Two local notifications, both drawn from what the app last stored:
- *  - Quick add: always in the shade, today's and this month's spending, and
- *    buttons that open the Add screen. Redrawn just after midnight so "today"
- *    never shows yesterday's number.
+ *  - Quick add: always in the shade, four icons (Activity, Search, Groups, Add)
+ *    and no amounts, so nothing about your money shows in the shade.
  *  - Daily reminder: once a day at the chosen time, only if nothing was added that day.
  */
 object Notifier {
@@ -31,7 +30,6 @@ object Notifier {
   const val CH_REMINDERS = "reminders"
   private const val ID_QUICK = 71
   private const val ID_DAILY = 72
-  const val ACTION_MIDNIGHT = "com.azannw.split.MIDNIGHT"
   const val ACTION_DAILY = "com.azannw.split.DAILY"
 
   fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("hisaab", Context.MODE_PRIVATE)
@@ -72,10 +70,8 @@ object Notifier {
     val p = prefs(ctx)
     if (p.getBoolean("quickAdd", false)) {
       postQuick(ctx)
-      schedule(ctx, ACTION_MIDNIGHT, 1, nextAt(0, 1))
     } else {
       NotificationManagerCompat.from(ctx).cancel(ID_QUICK)
-      cancel(ctx, ACTION_MIDNIGHT, 1)
     }
     if (p.getBoolean("reminder", false)) {
       schedule(ctx, ACTION_DAILY, 2, nextAt(p.getInt("hour", 21), p.getInt("minute", 30)))
@@ -84,68 +80,33 @@ object Notifier {
     }
   }
 
-  /** The texts for today. A later day than the app last wrote means nothing was spent yet that day. */
-  private fun texts(p: SharedPreferences): Pair<String, String?> {
-    val title = p.getString("title", null) ?: "Hisaab"
-    val text = p.getString("text", null)
-    val date = p.getString("date", null) ?: return title to text
-    val now = today()
-    if (now <= date) return title to text
-    val zero = p.getString("zeroTitle", null) ?: title
-    val periodEnd = p.getString("periodEnd", null)
-    val nextEnd = p.getString("nextEnd", null)
-    return when {
-      periodEnd != null && now <= periodEnd -> zero to text
-      nextEnd != null && now <= nextEnd -> zero to p.getString("nextText", null)
-      else -> zero to null
-    }
+  /** The same row of icons collapsed and expanded; Android adds the name above it when expanded. */
+  private fun quickRow(ctx: Context): RemoteViews {
+    val row = RemoteViews(ctx.packageName, R.layout.notif_quick)
+    row.setOnClickPendingIntent(R.id.activity, open(ctx, "hisaab://activity", 15))
+    row.setOnClickPendingIntent(R.id.search, open(ctx, "hisaab://search", 16))
+    row.setOnClickPendingIntent(R.id.groups, open(ctx, "hisaab://groups", 17))
+    row.setOnClickPendingIntent(R.id.add, open(ctx, "hisaab://add/expense", 11))
+    return row
   }
 
   fun postQuick(ctx: Context) {
     val nm = NotificationManagerCompat.from(ctx)
     if (!nm.areNotificationsEnabled()) return
-    val (title, text) = texts(prefs(ctx))
-    val pkg = ctx.packageName
-
-    val small = RemoteViews(pkg, R.layout.notif_quick)
-    small.setTextViewText(R.id.title, title)
-    small.setTextViewText(R.id.text, text ?: "")
-    small.setViewVisibility(R.id.text, if (text.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
-    small.setOnClickPendingIntent(R.id.add, open(ctx, "hisaab://add/expense", 11))
-
-    val big = RemoteViews(pkg, R.layout.notif_quick_big)
-    big.setTextViewText(R.id.title, title)
-    big.setTextViewText(R.id.text, text ?: "")
-    big.setViewVisibility(R.id.text, if (text.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
-    big.setOnClickPendingIntent(R.id.expense, open(ctx, "hisaab://add/expense", 11))
-    big.setOnClickPendingIntent(R.id.income, open(ctx, "hisaab://add/income", 12))
-    big.setOnClickPendingIntent(R.id.transfer, open(ctx, "hisaab://add/transfer", 13))
-
-    // On a locked screen with private content hidden, only this shows: no amounts.
-    val public = NotificationCompat.Builder(ctx, CH_QUICK)
-      .setSmallIcon(R.drawable.ic_notification)
-      .setContentTitle("Hisaab")
-      .setContentText("Add an entry")
-      .build()
-
     val n = NotificationCompat.Builder(ctx, CH_QUICK)
       .setSmallIcon(R.drawable.ic_notification)
       .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-      .setCustomContentView(small)
-      .setCustomBigContentView(big)
-      .setContentTitle(title)
-      .setContentText(text)
+      .setCustomContentView(quickRow(ctx))
+      .setCustomBigContentView(quickRow(ctx))
+      .setContentTitle("Hisaab")
       .setContentIntent(open(ctx, "hisaab://home", 10))
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setShowWhen(false)
       .setPriority(NotificationCompat.PRIORITY_LOW)
-      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-      .setPublicVersion(public)
-      // Gone at midnight exactly, so "today" never shows yesterday's number while
-      // the (inexact) midnight alarm is still on its way to post the new day's.
-      .setTimeoutAfter(msUntilMidnight())
+      // Not on the lock screen: it is a shortcut for when the phone is in use.
+      .setVisibility(NotificationCompat.VISIBILITY_SECRET)
       .build()
     try {
       nm.notify(ID_QUICK, n)
@@ -177,16 +138,6 @@ object Notifier {
     }
   }
 
-  private fun msUntilMidnight(): Long {
-    val c = Calendar.getInstance()
-    c.add(Calendar.DAY_OF_YEAR, 1)
-    c.set(Calendar.HOUR_OF_DAY, 0)
-    c.set(Calendar.MINUTE, 0)
-    c.set(Calendar.SECOND, 0)
-    c.set(Calendar.MILLISECOND, 0)
-    return (c.timeInMillis - System.currentTimeMillis()).coerceAtLeast(1000L)
-  }
-
   /** The next time the clock shows hour:minute (today if still ahead, else tomorrow). */
   private fun nextAt(hour: Int, minute: Int): Long {
     val c = Calendar.getInstance()
@@ -198,7 +149,7 @@ object Notifier {
     return c.timeInMillis
   }
 
-  // Inexact on purpose: no exact-alarm permission, and a few minutes late is fine for both.
+  // Inexact on purpose: no exact-alarm permission, and a few minutes late is fine for a reminder.
   private fun schedule(ctx: Context, action: String, code: Int, at: Long) {
     val am = ctx.getSystemService(AlarmManager::class.java) ?: return
     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, broadcast(ctx, action, code))
@@ -211,7 +162,6 @@ object Notifier {
 
   fun onAlarm(ctx: Context, action: String?) {
     when (action) {
-      ACTION_MIDNIGHT -> refresh(ctx)
       ACTION_DAILY -> {
         postDaily(ctx)
         refresh(ctx)

@@ -5,12 +5,11 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
 import { Check, Icon, Row, Sheet, T, Tabs } from './ui';
-import { useBook } from './book/store';
+import { useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
   addDays,
   addMonths,
-  DAYS,
   daysIn,
   iso,
   MON,
@@ -30,7 +29,7 @@ export const HIDDEN = '****';
 
 /** Formatting that follows the "hide amounts" switch. */
 export function useFmt() {
-  const hide = useBook().settings.hide;
+  const hide = useBookValue((b) => b.settings.hide);
   return useMemo(() => {
     // A minus stays a minus: a card's debt must never read like money you have.
     const f = (paisa: number) => (hide ? HIDDEN : paisa < 0 ? `${MINUS}${plain(paisa)}` : plain(paisa));
@@ -41,7 +40,7 @@ export function useFmt() {
 
 // ---------------------------------------------------------------- names
 
-export function namesOf(book: Book) {
+export function namesOf(book: Pick<Book, 'cats' | 'accounts'>) {
   const cats = new Map(book.cats.map((c) => [c.id, c.name]));
   const accounts = new Map(book.accounts.map((a) => [a.id, a.name]));
   return {
@@ -51,8 +50,9 @@ export function namesOf(book: Book) {
 }
 
 export function useNames() {
-  const book = useBook();
-  return useMemo(() => namesOf(book), [book]);
+  const cats = useBookValue((b) => b.cats);
+  const accounts = useBookValue((b) => b.accounts);
+  return useMemo(() => namesOf({ cats, accounts }), [cats, accounts]);
 }
 
 type Names = ReturnType<typeof namesOf>;
@@ -193,7 +193,14 @@ export function CalendarGrid({
                 accessibilityRole="button"
                 accessibilityLabel={`${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`}
                 accessibilityState={{ selected: on }}
-                style={{ flex: 1, height: tall ? 64 : 44, alignItems: 'center', paddingTop: tall ? 5 : 0, justifyContent: tall ? 'flex-start' : 'center' }}>
+                style={({ pressed }) => ({
+                  flex: 1,
+                  height: tall ? 64 : 44,
+                  alignItems: 'center',
+                  paddingTop: tall ? 5 : 0,
+                  justifyContent: tall ? 'flex-start' : 'center',
+                  opacity: pressed ? 0.55 : 1,
+                })}>
                 <View
                   collapsable={false}
                   style={[
@@ -272,13 +279,13 @@ export function DateSheet({ open, value, onClose, onPick }: { open: boolean; val
         ))}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-        <Pressable onPress={() => setMonth(addMonths(month, -1))} hitSlop={8} style={{ padding: 10 }} accessibilityLabel="Previous month">
+        <Pressable onPress={() => setMonth(addMonths(month, -1))} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Previous month">
           <Icon name="chevL" size={20} color={C.fg2} />
         </Pressable>
         <T v="medium" style={{ flex: 1, textAlign: 'center' }}>
           {MONTHS[m - 1]} {y}
         </T>
-        <Pressable onPress={() => setMonth(addMonths(month, 1))} hitSlop={8} style={{ padding: 10 }} accessibilityLabel="Next month">
+        <Pressable onPress={() => setMonth(addMonths(month, 1))} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Next month">
           <Icon name="chevR" size={20} color={C.fg2} />
         </Pressable>
       </View>
@@ -306,7 +313,7 @@ export function MonthSheet({
   return (
     <Sheet open={open} onClose={onClose} title="Go to" right={{ label: 'This month', onPress: () => onPick(now) }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 6 }}>
-        <Pressable onPress={() => setYear(year - 1)} hitSlop={8} style={{ padding: 10 }} accessibilityLabel="Previous year">
+        <Pressable onPress={() => setYear(year - 1)} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Previous year">
           <Icon name="chevL" size={20} color={C.fg2} />
         </Pressable>
         <T v="medium" style={{ flex: 1, textAlign: 'center' }}>
@@ -316,7 +323,7 @@ export function MonthSheet({
           onPress={() => setYear(year + 1)}
           disabled={year >= thisYear + 1}
           hitSlop={8}
-          style={{ padding: 10, opacity: year >= thisYear + 1 ? 0.3 : 1 }}
+          style={({ pressed }) => ({ padding: 10, opacity: year >= thisYear + 1 ? 0.3 : pressed ? 0.5 : 1 })}
           accessibilityLabel="Next year">
           <Icon name="chevR" size={20} color={C.fg2} />
         </Pressable>

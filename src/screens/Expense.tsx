@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
 import { Box, Choices, Field, Item, Label, Nav, Screen, Sheet, T, TextAction } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
@@ -127,18 +127,15 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
             <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
-            <TextInput
+            <Field
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
-              placeholderTextColor={C.fg3}
               keyboardType="decimal-pad"
-              autoFocus={!id}
-              selectionColor={C.fg2}
-              cursorColor={C.fg}
+              focusDelay={id ? undefined : 350}
               maxFontSizeMultiplier={1.15}
               accessibilityLabel="Amount in rupees"
-              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, color: C.fg, padding: 0 }}
+              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, padding: 0, paddingVertical: 0, borderBottomWidth: 0 }}
             />
           </View>
           <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
@@ -167,7 +164,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
             onType={(mid, t) => setTyped((c) => ({ ...c, [mid]: t }))}
           />
           <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
-            <Field value={note} onChangeText={setNote} placeholder="Note (optional)" maxLength={200} accessibilityLabel="Note" />
+            <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
           </View>
           {id ? <TextAction label="Delete expense" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} /> : null}
         </ScrollView>

@@ -18,7 +18,8 @@ export type Stack = {
   Invite: { gid: string; fresh?: boolean };
   Join: undefined;
   Who: { gid: string };
-  Group: { gid: string };
+  // name, when known, draws the title before the group loads.
+  Group: { gid: string; name?: string };
   Expense: { gid: string; id?: string };
   Settle: { gid: string };
   // from/to/amount come filled in from Settle up; empty for a payment typed by hand.

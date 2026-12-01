@@ -71,13 +71,13 @@ export default function Budget({ navigation }: Props<'Budget'>) {
         left={editing ? { label: 'Cancel', onPress: () => setEditing(false) } : undefined}
         title="Budget"
         sub={`${p.label}${p.range ? ` · ${p.range}` : ''}`}
-        right={editing ? [{ label: 'Done', strong: true, onPress: finish }] : [{ label: view ? 'Edit' : 'Set', onPress: startEdit }]}
+        right={editing ? [{ label: 'Done', strong: true, onPress: finish }] : view ? [{ label: 'Edit', onPress: startEdit }] : []}
       />
       {editing ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
             <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 6, lineHeight: 18 }}>
-              Amounts for each month. Leave empty for no limit. Whole month covers all spending.
+              Whole month covers all spending.
             </T>
             <Row title="Whole month" right={amountInput('total', 'Whole month')} />
             <Head left="Categories" />
@@ -87,11 +87,7 @@ export default function Budget({ navigation }: Props<'Budget'>) {
           </ScrollView>
         </KeyboardAvoidingView>
       ) : !view ? (
-        <Empty
-          title="No budget yet"
-          sub="Set a monthly amount for the whole month or for the categories you want to watch."
-          action={{ label: 'Set a budget', onPress: startEdit }}
-        />
+        <Empty title="No budget yet" action={{ label: 'Set a budget', onPress: startEdit }} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
           <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
@@ -100,16 +96,15 @@ export default function Budget({ navigation }: Props<'Budget'>) {
             </T>
             <Big value={f(view.whole && view.over > 0 ? view.over : view.left)} style={view.whole && view.over > 0 ? { color: C.warn } : undefined} />
             <T v="sub" style={{ marginTop: 4 }}>
-              {f(view.spent)} of {f(view.limit)} spent{view.whole ? '' : ' in these categories'} · {view.daysLeft} {view.daysLeft === 1 ? 'day' : 'days'} left
+              Rs {f(view.spent)} of Rs {f(view.limit)} spent
             </T>
-            {!view.whole && view.over > 0 ? (
-              <T v="sub" style={{ marginTop: 2, color: C.warn }}>
-                {f(view.over)} over in {view.lines.filter((l) => l.spent > l.limit).length === 1 ? 'one category' : `${view.lines.filter((l) => l.spent > l.limit).length} categories`}
-              </T>
-            ) : null}
             <Track pct={view.spent / view.limit} over={view.whole ? view.over > 0 : false} height={6} style={{ marginTop: 12 }} />
-            {view.perDay > 0 ? (
-              <T style={{ marginTop: 12, color: C.fg2, fontSize: 15 }}>About {f(view.perDay)} a day</T>
+            {view.daysLeft > 0 ? (
+              <T v="sub" style={{ marginTop: 10 }}>
+                {view.perDay > 0 && view.daysLeft > 1
+                  ? `About Rs ${f(view.perDay)} a day for ${view.daysLeft} days`
+                  : `${view.daysLeft} ${view.daysLeft === 1 ? 'day' : 'days'} left`}
+              </T>
             ) : null}
           </View>
           {view.lines.length ? <Head left="Categories" style={{ marginTop: 14 }} /> : null}

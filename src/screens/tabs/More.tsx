@@ -136,7 +136,8 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         <Box>
           <Item label="Categories" strong chevron onPress={() => navigation.navigate('Categories')} />
           <Item label="Budget" strong chevron onPress={() => navigation.navigate('Budget')} />
-          <Item label="Repeating and saved" strong chevron onPress={() => navigation.navigate('Repeats')} />
+          <Item label="Repeating and favourites" strong chevron onPress={() => navigation.navigate('Repeats')} />
+          <Item label="Month starts on" value={ord(s.monthStart)} chevron onPress={() => setSheet('start')} />
         </Box>
         <Box>
           <Item
@@ -145,7 +146,8 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             right={<Switch on={s.quickAdd} onChange={toggleQuick} a11y="Quick add in notifications" />}
           />
           <Item label="Daily reminder" value={s.reminder ? timeLabel(s.remindAt) : 'Off'} chevron onPress={() => setSheet('reminder')} />
-          <Item label="Month starts on" value={ord(s.monthStart)} chevron onPress={() => setSheet('start')} />
+        </Box>
+        <Box>
           <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />
           <Item
             label="Hide amounts"
@@ -153,14 +155,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             right={<Switch on={s.hide} onChange={(v) => setSettings({ hide: v })} a11y="Hide amounts" />}
           />
         </Box>
+        {/* Actions, not pages: no chevrons. Restore replaces everything, so it comes last. */}
         <Box>
-          <Item label="Back up" strong chevron onPress={backup} />
-          <Item label="Restore" strong chevron onPress={restore} />
-          <Item label="Export to Excel" strong chevron onPress={exportXlsx} />
+          <Item label="Back up" strong onPress={backup} />
+          <Item label="Export to Excel" strong onPress={exportXlsx} />
+          <Item label="Restore from a backup" strong onPress={restore} />
         </Box>
         <T v="label" style={{ paddingHorizontal: 16, lineHeight: 18 }}>
-          Your accounts and entries stay on this phone. Only groups use the internet. Back up now and then: uninstalling the app deletes
-          what is on the phone.
+          Accounts and entries stay on this phone. Only groups use the internet. Back up before you uninstall the app.
         </T>
       </ScrollView>
 

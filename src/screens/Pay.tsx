@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
 import { Box, Choices, Field, Item, Nav, Screen, Sheet, T, TextAction, Tiles, toast } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
@@ -101,12 +101,13 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
     ]);
 
   const accountName = account ? book.accounts.find((a) => a.id === account)?.name ?? 'Not added' : 'Not added';
+  const accountLabel = iGet ? 'Into your account' : 'From your account';
 
   return (
     <Screen>
       <Nav
         left={{ label: 'Cancel', onPress: () => navigation.goBack() }}
-        title={id ? 'Edit payment' : 'Payment'}
+        title={id ? 'Edit payment' : 'New payment'}
         sub={group?.name}
         right={[{ label: 'Save', strong: true, disabled: !canSave, onPress: save }]}
       />
@@ -114,18 +115,15 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
             <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
-            <TextInput
+            <Field
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
-              placeholderTextColor={C.fg3}
               keyboardType="decimal-pad"
-              autoFocus={!id && !route.params.amount}
-              selectionColor={C.fg2}
-              cursorColor={C.fg}
+              focusDelay={!id && !route.params.amount ? 350 : undefined}
               maxFontSizeMultiplier={1.15}
               accessibilityLabel="Amount in rupees"
-              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, color: C.fg, padding: 0 }}
+              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, padding: 0, paddingVertical: 0, borderBottomWidth: 0 }}
             />
           </View>
           <Box style={{ marginTop: 14 }}>
@@ -134,20 +132,18 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
             <Item label="Date" value={dayLabel(date)} chevron onPress={() => setSheet('date')} />
           </Box>
           <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
-            <Field value={note} onChangeText={setNote} placeholder="Note (optional)" maxLength={200} accessibilityLabel="Note" />
+            <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
           </View>
           {involved ? (
             <>
               <Box style={{ marginTop: 18 }}>
-                <Item label={iGet ? 'Into my account' : 'From my account'} value={accountName} chevron onPress={() => setSheet('account')} />
+                <Item label={accountLabel} value={accountName} chevron onPress={() => setSheet('account')} />
                 {account && iPay ? (
                   <Item label="Category" value={book.cats.find((c) => c.id === catId)?.name ?? 'Other'} chevron onPress={() => setSheet('cat')} />
                 ) : null}
               </Box>
               <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, lineHeight: 18 }}>
-                {iGet
-                  ? 'Optional. Adds the money to that account without counting it as income.'
-                  : 'Optional. Adds it to your spending, taken from that account.'}
+                {iGet ? 'Adds the money to that account without counting it as income.' : 'Adds it to your spending, taken from that account.'}
               </T>
             </>
           ) : null}
@@ -163,10 +159,10 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
           />
         </ScrollView>
       </Sheet>
-      <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title="My account">
+      <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title={accountLabel}>
         <ScrollView style={{ maxHeight: 440 }}>
           <Choices
-            items={[{ key: '', label: 'Do not add' }, ...book.accounts.filter((a) => !a.hidden).map((a) => ({ key: a.id, label: a.name }))]}
+            items={[{ key: '', label: 'Not added' }, ...book.accounts.filter((a) => !a.hidden).map((a) => ({ key: a.id, label: a.name }))]}
             value={account ?? ''}
             onPick={(k) => {
               setAccount(k || null);

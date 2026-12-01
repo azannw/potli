@@ -31,9 +31,9 @@ import {
   useBook,
   MAX_PAISA,
 } from '../book/store';
-import type { Draft, Every, Kind, Txn } from '../book/model';
+import type { Category, Draft, Every, Kind, Txn } from '../book/model';
 import { EVERY } from '../book/model';
-import { balances, everyLabel, periodAt, rankCats, shortDate, today } from '../book/calc';
+import { balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
 import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
@@ -61,7 +61,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const book = useBook();
   const names = useMemo(() => namesOf(book), [book]);
   const { f } = useFmt();
-  const existing: Txn | undefined = params.id ? book.txns.find((t) => t.id === params.id) : undefined;
+  const existing: Txn | undefined = useMemo(
+    () => (params.id ? book.txns.find((t) => t.id === params.id) : undefined),
+    [book.txns, params.id],
+  );
   const editing = !!params.id;
   const now = today();
 
@@ -69,8 +72,18 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const firstAccount = visibleAccounts[0]?.id ?? book.accounts[0]?.id ?? '';
   const valid = (id?: string) => !!id && book.accounts.some((a) => a.id === id && !a.hidden);
   const validCat = (id: string | undefined, k: Kind) => !!id && book.cats.some((c) => c.id === id && c.kind === k && !c.hidden);
-  const ranked = (k: 'expense' | 'income') =>
-    rankCats(book.cats.filter((c) => c.kind === k && !c.hidden), book.txns, now);
+  // Ranking reads every entry: once per kind until the book changes, not on every key press.
+  const ranked = useMemo(() => {
+    const done = new Map<'expense' | 'income', Category[]>();
+    return (k: 'expense' | 'income') => {
+      let r = done.get(k);
+      if (!r) {
+        r = rankCats(book.cats.filter((c) => c.kind === k && !c.hidden), book.txns, now);
+        done.set(k, r);
+      }
+      return r;
+    };
+  }, [book.cats, book.txns, now]);
 
   const defaultsFor = (k: Kind) => {
     const last = book.settings.last;
@@ -357,7 +370,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       <Nav
         left={{ label: 'Cancel', onPress: cancel }}
         title={title}
-        right={editing ? [{ label: 'Delete', danger: true, onPress: remove }] : [{ label: 'Saved', onPress: () => setSheet('saved') }]}
+        right={editing ? undefined : [{ label: 'Favourites', onPress: () => setSheet('saved') }]}
       />
       <Tabs
         tabs={[
@@ -439,7 +452,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             ) : (
               <>
                 {existing?.adjust ? (
-                  <Pick label="Type" value="Balance adjustment" onPress={() => {}} />
+                  <Pick label="Type" value="Balance adjustment" />
                 ) : (
                   <Pick label="Category" value={cat ? names.cat(cat) : 'Choose'} onPress={() => setSheet('cat')} />
                 )}
@@ -475,12 +488,13 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
           {kind === 'expense' && split && splitGroup && splitResult?.ok && amount > 0 ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
-              Your share {plain(myShare)} counts as spending. {plain(amount - myShare)} is owed to you.
+              Your share Rs {f(myShare)}
+              {amount - myShare > 0 ? ` · you get back Rs ${f(amount - myShare)}` : ''}
             </T>
           ) : null}
           {amount < 0 ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              The total is below zero
+              The total is below zero.
             </T>
           ) : null}
           {existing?.pay ? (
@@ -490,35 +504,33 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           ) : null}
           {tooBig ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              The most one entry can hold is Rs 999,999,999.99
-            </T>
-          ) : null}
-          {splitUnavailable ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
-              Split with {linked?.group}. This phone cannot read that group entry now, so your share stays {plain(Math.min(linked!.share, amount))}.
+              The most one entry can hold is Rs 999,999,999.99.
             </T>
           ) : null}
           {kind === 'transfer' && to && to === account ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              Pick two different accounts
+              Pick two different accounts.
             </T>
           ) : null}
           {kind === 'expense' && split && !splitOk && amount > 0 ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              {!me ? 'You are not in this group' : splitResult?.status || 'Check the split'}
+              {!me ? 'You are not in this group.' : splitResult?.status || 'Check the split.'}
             </T>
+          ) : null}
+          {editing ? (
+            <TextAction label="Delete entry" danger onPress={remove} style={{ marginHorizontal: 16, marginTop: 24, alignSelf: 'flex-start' }} />
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {!typing ? (
-        <Keypad
-          onKey={(k) => setExpr((e) => pressKey(e, k))}
-          onSave={save}
-          onSaveLong={editing ? undefined : saveAndNext}
-          canSave={canSave}
-        />
-      ) : null}
+      {/* Stays mounted while the note is typed: the keyboard slides over it and back
+          off it, so the screen does not jump when the note gets or loses focus. */}
+      <Keypad
+        onKey={(k) => setExpr((e) => pressKey(e, k))}
+        onSave={save}
+        onSaveLong={editing ? undefined : saveAndNext}
+        canSave={canSave}
+      />
 
       {/* ---- sheets ---- */}
       <Sheet
@@ -585,7 +597,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         {rule ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 12 }}>
             <T style={{ color: C.fg2 }}>
-              {everyLabel(rule.every)}, since {shortDate(rule.anchor)}. Stopping keeps the entries already made.
+              {everyLabel(rule.every)} since {shortDate(rule.anchor)}. Next on {shortDate(nextOf(rule))}.
             </T>
             <TextAction
               label="Stop repeating"
@@ -593,13 +605,13 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               onPress={() => {
                 stopRepeat(rule.id);
                 setSheet(null);
-                toast('It will not repeat again');
+                toast('Stopped. Entries already made stay.');
               }}
             />
           </View>
         ) : (
           <Choices
-            items={[{ key: 'never', label: 'Never' }, ...EVERY.map((e) => ({ key: e.key, label: e.name }))]}
+            items={[{ key: 'never', label: 'Never' }, ...EVERY.map((e) => ({ key: e.key, label: everyLabel(e.key) }))]}
             value={every ?? 'never'}
             onPick={(k) => {
               setEvery(k === 'never' ? null : (k as Every));
@@ -612,14 +624,14 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       <Sheet
         open={sheet === 'saved'}
         onClose={() => setSheet(null)}
-        title="Saved entries"
+        title="Favourites"
         right={
           amount > 0 && canSave
             ? {
-                label: 'Save this one',
+                label: 'Add to favourites',
                 onPress: () => {
                   setSheet(null);
-                  toast(addSaved(draft()) ? 'Saved for next time' : 'This one is already saved');
+                  toast(addSaved(draft()) ? 'Added to favourites' : 'Already in favourites');
                 },
               }
             : undefined
@@ -627,7 +639,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         <ScrollView style={{ maxHeight: 440 }}>
           {book.saved.length === 0 ? (
             <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 16, lineHeight: 19 }}>
-              Fill in an entry you add often, like rent or a bus fare, then tap "Save this one". Next time it is one tap.
+              Fill in an entry you add often, like rent or a bus fare, then tap "Add to favourites".
             </T>
           ) : (
             book.saved.map((s, i) => (
@@ -649,7 +661,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
                   setSheet(null);
                 }}
                 onLongPress={() =>
-                  Alert.alert('Remove this saved entry?', 'Entries you already added stay.', [
+                  Alert.alert('Remove from favourites?', 'Entries you already added stay.', [
                     { text: 'Cancel', style: 'cancel' },
                     { text: 'Remove', style: 'destructive', onPress: () => deleteSaved(s.id) },
                   ])
@@ -685,7 +697,20 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
 // ---------------------------------------------------------------- small parts
 
-function Pick({ label, value, onPress, warn }: { label: string; value: string; onPress: () => void; warn?: boolean }) {
+function Pick({ label, value, onPress, warn }: { label: string; value: string; onPress?: () => void; warn?: boolean }) {
+  // Without onPress it is a fact, not a choice: plain text, nothing to press.
+  if (!onPress) {
+    return (
+      <View style={{ flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 9, gap: 2 }} accessible accessibilityLabel={`${label}: ${value}`}>
+        <T v="label" style={{ fontSize: 12 }}>
+          {label}
+        </T>
+        <T v="medium" lines={1} style={{ fontSize: 15.5, color: C.fg2 }}>
+          {value}
+        </T>
+      </View>
+    );
+  }
   return (
     <Pressable
       onPress={onPress}
@@ -785,7 +810,6 @@ function SplitEditor({
 
   const parsed = split ? parseTyped(split.chosen, split.typed) : { values: {}, ok: true };
   const result = split && group ? computeSplit(amount, split.mode, split.chosen, parsed.values) : null;
-  const share = result?.ok && me ? result.owed[me.id] ?? 0 : 0;
 
   const update = (patch: Partial<SplitState>) => split && setSplit({ ...split, ...patch });
 
@@ -848,11 +872,6 @@ function SplitEditor({
                   ) : !me ? (
                     <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
                       You are not in this group.
-                    </T>
-                  ) : result?.ok ? (
-                    <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
-                      Your share {plain(share)} counts as your spending. {plain(amount - share)} is owed to you. {accountName} goes down{' '}
-                      {plain(amount)}.
                     </T>
                   ) : result?.status ? (
                     <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>

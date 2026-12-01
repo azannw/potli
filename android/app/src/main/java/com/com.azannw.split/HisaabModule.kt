@@ -196,8 +196,8 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   // ------------------------------------------------------------ notifications
 
   /**
-   * Stores what the notifications need (texts, switches, the reminder time) and
-   * redraws them. Called by the app whenever entries or settings change.
+   * Stores what the notifications need (switches, the reminder time, the last day
+   * something was added) and redraws them. Called whenever entries or settings change.
    */
   @ReactMethod
   fun sync(info: ReadableMap) {
@@ -206,13 +206,6 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     fun bool(k: String) = info.hasKey(k) && !info.isNull(k) && info.getBoolean(k)
     fun int(k: String, d: Int) = if (info.hasKey(k) && !info.isNull(k)) info.getInt(k) else d
     e.putBoolean("quickAdd", bool("quickAdd"))
-    e.putString("title", str("title"))
-    e.putString("text", str("text"))
-    e.putString("date", str("date"))
-    e.putString("periodEnd", str("periodEnd"))
-    e.putString("zeroTitle", str("zeroTitle"))
-    e.putString("nextText", str("nextText"))
-    e.putString("nextEnd", str("nextEnd"))
     e.putString("lastLogged", str("lastLogged"))
     e.putBoolean("reminder", bool("reminder"))
     e.putInt("hour", int("hour", 21))

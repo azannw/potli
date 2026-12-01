@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick-add notification on a light shade. values-night holds the dark shade. -->
+<resources>
+    <color name="notif_icon">#1F2023</color>
+    <color name="notif_divider">#1F000000</color>
+    <color name="notif_press">#1F000000</color>
+</resources>

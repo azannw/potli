@@ -20,29 +20,29 @@ export default function Repeats({ navigation }: Props<'Repeats'>) {
 
   return (
     <Screen>
-      <Nav back={() => navigation.goBack()} title="Repeating and saved" />
+      <Nav back={() => navigation.goBack()} title="Repeating and favourites" />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <Head left="Repeating" />
         {book.repeats.length === 0 ? (
           <T v="sub" style={{ padding: 16, lineHeight: 18 }}>
-            When you add an entry, tap Repeat to have it added again every day, week, month or year. Rent and bills are good ones.
+            None yet. Use Repeat when you add an entry.
           </T>
         ) : (
           book.repeats.map((r, i) => (
             <Row
               key={r.id}
               title={title(r.t)}
-              sub={`${everyLabel(r.every)} · next ${shortDate(nextOf(r))} · ${where(r.t)}`}
+              sub={`${everyLabel(r.every)} · next ${shortDate(nextOf(r))}`}
               value={f(r.t.amount)}
               onPress={() => setOpen(r)}
               last={i === book.repeats.length - 1}
             />
           ))
         )}
-        <Head left="Saved" style={{ marginTop: 10 }} />
+        <Head left="Favourites" style={{ marginTop: 10 }} />
         {book.saved.length === 0 ? (
           <T v="sub" style={{ padding: 16, lineHeight: 18 }}>
-            On the Add screen, tap Saved, then "Save this one" to keep an entry you add often.
+            None yet. Use Favourites when you add an entry.
           </T>
         ) : (
           book.saved.map((s, i) => (
@@ -53,7 +53,7 @@ export default function Repeats({ navigation }: Props<'Repeats'>) {
               value={f(s.t.amount)}
               onPress={() => navigation.navigate('Add', { saved: s.id })}
               onLongPress={() =>
-                Alert.alert('Remove this saved entry?', 'Entries you already added stay.', [
+                Alert.alert('Remove from favourites?', 'Entries you already added stay.', [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Remove', style: 'destructive', onPress: () => deleteSaved(s.id) },
                 ])
@@ -64,7 +64,7 @@ export default function Repeats({ navigation }: Props<'Repeats'>) {
         )}
         {book.saved.length ? (
           <T v="label" style={{ paddingHorizontal: 16, paddingTop: 10 }}>
-            Tap to add one now. Long-press to remove it.
+            Long-press to remove.
           </T>
         ) : null}
       </ScrollView>
@@ -72,7 +72,7 @@ export default function Repeats({ navigation }: Props<'Repeats'>) {
         {open ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 10 }}>
             <T style={{ color: C.fg2, lineHeight: 21 }}>
-              {f(open.t.amount)}, {everyLabel(open.every).toLowerCase()} since {shortDate(open.anchor)}. Next on {shortDate(nextOf(open))}.
+              Rs {f(open.t.amount)}, {everyLabel(open.every).toLowerCase()} since {shortDate(open.anchor)}. Next on {shortDate(nextOf(open))}.
             </T>
             <TextAction
               label="Stop repeating"

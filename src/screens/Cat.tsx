@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
-import { Bars, Big, Empty, Figures, Head, Nav, Screen, T } from '../ui';
+import { Bars, Big, Empty, Figures, Nav, Screen, T } from '../ui';
 import { useBook } from '../book/store';
 import { counts, inRange, periodAt, shiftPeriod, sortTxns, statAmount } from '../book/calc';
 import { TxnRow, useFmt, useNames } from '../parts';
@@ -33,7 +33,7 @@ export default function Cat({ navigation, route }: Props<'Cat'>) {
   );
 
   const header = (
-    <View>
+    <View style={{ paddingBottom: 12 }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
         <T v="label">
           {p.label} {p.year}
@@ -48,7 +48,6 @@ export default function Cat({ navigation, route }: Props<'Cat'>) {
         ]}
       />
       <Bars items={six.map((q, i) => ({ label: q.label.slice(0, 3), value: sums[i], on: i === 5 }))} />
-      <Head left={p.label} right={f(sums[5])} style={{ marginTop: 10 }} />
     </View>
   );
 

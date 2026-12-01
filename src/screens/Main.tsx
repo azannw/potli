@@ -1,15 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F } from '../theme';
 import { Icon, IconName } from '../ui';
-import { rememberGroup } from '../book/store';
 import type { Props, TabKey } from '../nav';
-import Activity from './tabs/Activity';
-import Stats from './tabs/Stats';
-import Accounts from './tabs/Accounts';
-import Groups from './tabs/Groups';
-import More from './tabs/More';
+import ActivityTab from './tabs/Activity';
+import StatsTab from './tabs/Stats';
+import AccountsTab from './tabs/Accounts';
+import GroupsTab from './tabs/Groups';
+import MoreTab from './tabs/More';
+
+// A tab tap re-renders only the tab bar: the tabs themselves keep their last render.
+const Activity = memo(ActivityTab);
+const Stats = memo(StatsTab);
+const Accounts = memo(AccountsTab);
+const Groups = memo(GroupsTab);
+const More = memo(MoreTab);
 
 const TABS: Array<{ key: TabKey; label: string; icon: IconName }> = [
   { key: 'activity', label: 'Activity', icon: 'list' },
@@ -25,15 +31,15 @@ export default function Main({ navigation, route }: Props<'Main'>) {
   // Tabs mount on first visit and then stay, so switching back is instant and keeps scroll.
   const [seen, setSeen] = useState<TabKey[]>([tab]);
 
-  const go = (k: TabKey) => {
+  const go = useCallback((k: TabKey) => {
     setTab(k);
-    if (k !== 'groups') rememberGroup(null);
     setSeen((s) => (s.includes(k) ? s : [...s, k]));
-  };
+  }, []);
 
+  // Every navigate('Main', { tab }) brings a new params object, so the same tab twice still switches.
   useEffect(() => {
     if (route.params?.tab) go(route.params.tab);
-  }, [route.params?.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [route.params]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back on another tab goes to Activity first, then leaves the app.
   useEffect(() => {
@@ -81,7 +87,7 @@ export default function Main({ navigation, route }: Props<'Main'>) {
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
               accessibilityLabel={t.label}
-              style={styles.item}>
+              style={({ pressed }) => [styles.item, pressed && !on && { opacity: 0.6 }]}>
               <Icon name={t.icon} size={23} color={on ? C.fg : C.fg3} stroke={on ? 1.9 : 1.7} />
               <Text style={[styles.label, on && { color: C.fg }]} maxFontSizeMultiplier={1.1} numberOfLines={1}>
                 {t.label}

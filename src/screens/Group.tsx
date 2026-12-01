@@ -3,13 +3,25 @@ import { FlatList, Share, View } from 'react-native';
 import { C } from '../theme';
 import { Big, Empty, Fab, Figures, Head, Label, Nav, Row, Screen, SideBar, T, Tabs, TextAction } from '../ui';
 import { currentUid, registerDevice, useEntries, useGroup } from '../data';
-import { balances, dayLabel, Entry, isoDay, monthName, plain, settleUp } from '../money';
+import { balances, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
 import { summaryText } from '../summary';
-import { MINUS } from '../parts';
-import { rememberGroup } from '../book/store';
+import { useFmt } from '../parts';
+import { getBook } from '../book/store';
 import type { Props } from '../nav';
 
 type Item = { type: 'head'; date: string; spent: number } | { type: 'entry'; e: Entry; last: boolean };
+
+/** Keeps its place but stays blank until `show`, so a figure never reads 0 and then changes. */
+function Hold({ show, children }: { show: boolean; children: React.ReactNode }) {
+  return (
+    <View
+      style={show ? undefined : { opacity: 0 }}
+      accessibilityElementsHidden={!show}
+      importantForAccessibility={show ? 'auto' : 'no-hide-descendants'}>
+      {children}
+    </View>
+  );
+}
 
 export default function Group({ navigation, route }: Props<'Group'>) {
   const { gid } = route.params;
@@ -17,16 +29,28 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const { entries, loading } = useEntries(gid);
   const [tab, setTab] = useState<'balances' | 'expenses'>('balances');
   const uid = currentUid();
+  const { f, signed } = useFmt();
+  const title = route.params.name ?? group?.name;
+  // Balances need the members and every entry: until both arrive, nothing is shown.
+  const ready = !!group && !loading;
 
+  // The notification permission dialog waits until the screen has slid in.
   useEffect(() => {
-    registerDevice();
-  }, []);
-
-  // The app opens here next time, until a money tab is chosen.
-  useEffect(() => {
-    rememberGroup(gid);
-    return navigation.addListener('focus', () => rememberGroup(gid));
-  }, [gid, navigation]);
+    let asked = false;
+    const ask = () => {
+      if (asked) return;
+      asked = true;
+      registerDevice();
+    };
+    const off = navigation.addListener('transitionEnd', (e) => {
+      if (!e.data.closing) ask();
+    });
+    const t = setTimeout(ask, 1500); // opened without a slide
+    return () => {
+      off();
+      clearTimeout(t);
+    };
+  }, [navigation]);
 
   // A group that never loads (left, removed, or no internet the first time).
   const [gaveUp, setGaveUp] = useState(false);
@@ -62,23 +86,18 @@ export default function Group({ navigation, route }: Props<'Group'>) {
     return out;
   }, [entries]);
 
-  if (!group) {
+  if (!group && gaveUp) {
     return (
       <Screen>
-        <Nav back={() => navigation.goBack()} />
-        {gaveUp ? (
-          <Empty
-            title="This group could not be opened"
-            sub="Check the internet. If you were removed from it, it no longer shows here."
-            action={{
-              label: 'Go to Groups',
-              onPress: () => {
-                rememberGroup(null);
-                navigation.goBack();
-              },
-            }}
-          />
-        ) : null}
+        <Nav back={() => navigation.goBack()} title={title} />
+        <Empty
+          title="This group could not be opened"
+          sub="Check the internet. If you were removed from it, it no longer shows here."
+          action={{
+            label: 'Go to Groups',
+            onPress: () => navigation.goBack(),
+          }}
+        />
       </Screen>
     );
   }
@@ -86,21 +105,30 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const myBal = me ? bal[me.id] ?? 0 : 0;
   const max = Math.max(1, ...members.map((m) => Math.abs(bal[m.id] ?? 0)));
   const ordered = [...members].sort((a, b) => (a.id === me?.id ? -1 : b.id === me?.id ? 1 : (bal[b.id] ?? 0) - (bal[a.id] ?? 0)));
-  const share = () => Share.share({ message: summaryText(group, entries) }).catch(() => {});
-  const open = (e: Entry) => navigation.navigate(e.type === 'expense' ? 'Expense' : 'Pay', { gid, id: e.id });
+  const share = () => {
+    if (!group || !ready) return;
+    Share.share({ message: summaryText(group, entries) }).catch(() => {});
+  };
+  // Your own split opens straight in Add, where your account and share change with it.
+  const open = (e: Entry) => {
+    if (e.type === 'payment') return navigation.navigate('Pay', { gid, id: e.id });
+    const mine = getBook().txns.find((t) => t.split?.gid === gid && t.split.eid === e.id);
+    if (mine) navigation.navigate('Add', { id: mine.id });
+    else navigation.navigate('Expense', { gid, id: e.id });
+  };
 
   const balancesView = (
     <FlatList
-      data={ordered}
+      data={ready ? ordered : []}
       keyExtractor={(m) => m.id}
       ListHeaderComponent={
-        <View>
+        <Hold show={ready}>
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            <T v="label">{myBal > 0 ? 'You get back' : myBal < 0 ? 'You owe' : "You're settled up"}</T>
-            <Big value={plain(myBal)} />
+            <T v="label">{myBal > 0 ? 'You get back' : myBal < 0 ? 'You owe' : 'Settled up'}</T>
+            <Big value={f(Math.abs(myBal))} />
           </View>
           <Label>Everyone</Label>
-        </View>
+        </Hold>
       }
       renderItem={({ item: m, index }) => {
         const v = bal[m.id] ?? 0;
@@ -116,17 +144,19 @@ export default function Group({ navigation, route }: Props<'Group'>) {
               <T lines={1} style={{ flex: 1, color: m.uid || m.id === me?.id ? C.fg : C.fg2 }}>
                 {m.id === me?.id ? 'You' : m.name}
               </T>
-              <T style={{ color: v === 0 ? C.fg3 : C.fg }}>{v > 0 ? `+${plain(v)}` : v < 0 ? `${MINUS}${plain(v)}` : '0'}</T>
+              <T style={{ color: v === 0 ? C.fg3 : C.fg }}>{signed(v)}</T>
             </View>
             <SideBar value={v} max={max} />
           </View>
         );
       }}
       ListFooterComponent={
-        <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 16 }}>
-          {transfers.length ? <TextAction label="Settle up" onPress={() => navigation.navigate('Settle', { gid })} /> : null}
-          <TextAction label="Record a payment" muted onPress={() => navigation.navigate('Pay', { gid })} />
-        </View>
+        ready ? (
+          <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 16 }}>
+            {transfers.length ? <TextAction label="Settle up" onPress={() => navigation.navigate('Settle', { gid })} /> : null}
+            <TextAction label="Record a payment" muted onPress={() => navigation.navigate('Pay', { gid })} />
+          </View>
+        ) : undefined
       }
       contentContainerStyle={{ paddingBottom: 100 }}
     />
@@ -134,24 +164,26 @@ export default function Group({ navigation, route }: Props<'Group'>) {
 
   const expensesView = (
     <FlatList
-      data={items}
+      data={ready ? items : []}
       keyExtractor={(it) => (it.type === 'head' ? `h${it.date}` : it.e.id)}
       ListHeaderComponent={
-        <Figures
-          items={[
-            { label: `${monthName(month + '-01')}, everyone`, value: plain(spent) },
-            { label: 'Your part', value: plain(myPart) },
-          ]}
-        />
+        <Hold show={ready}>
+          <Figures
+            items={[
+              { label: `Spent in ${monthName(month + '-01')}`, value: f(spent) },
+              { label: 'Your part', value: f(myPart) },
+            ]}
+          />
+        </Hold>
       }
       renderItem={({ item }) =>
         item.type === 'head' ? (
-          <Head left={dayLabel(item.date)} right={item.spent ? plain(item.spent) : undefined} />
+          <Head left={dayLabel(item.date)} right={item.spent ? f(item.spent) : undefined} />
         ) : item.e.type === 'expense' ? (
           <Row
             title={item.e.title}
-            sub={`${name(item.e.paidBy)} paid${me && item.e.owed[me.id] ? ` · your part ${plain(item.e.owed[me.id])}` : ''}`}
-            value={plain(item.e.amount)}
+            sub={`${name(item.e.paidBy)} paid${me && item.e.owed[me.id] ? ` · your part ${f(item.e.owed[me.id])}` : ''}`}
+            value={f(item.e.amount)}
             onPress={() => open(item.e)}
             last={item.last}
           />
@@ -159,14 +191,14 @@ export default function Group({ navigation, route }: Props<'Group'>) {
           <Row
             title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
             sub={item.e.note || 'Payment'}
-            value={<T style={{ color: C.fg3 }}>{plain(item.e.amount)}</T>}
+            value={<T style={{ color: C.fg3 }}>{f(item.e.amount)}</T>}
             muted
             onPress={() => open(item.e)}
             last={item.last}
           />
         )
       }
-      ListEmptyComponent={!loading ? <Empty title="No expenses yet" sub="Tap + to add the first one." /> : undefined}
+      ListEmptyComponent={ready ? <Empty title="No expenses yet" /> : undefined}
       contentContainerStyle={{ paddingBottom: 100 }}
     />
   );
@@ -175,7 +207,7 @@ export default function Group({ navigation, route }: Props<'Group'>) {
     <Screen>
       <Nav
         back={() => navigation.goBack()}
-        title={group.name}
+        title={title}
         right={[
           { icon: 'share', a11y: 'Share a summary', onPress: share },
           { label: 'Invite', strong: true, onPress: () => navigation.navigate('Invite', { gid }) },

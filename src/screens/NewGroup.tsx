@@ -67,7 +67,7 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
             value={name}
             onChangeText={setName}
             placeholder="Group name, for example Flat 4B"
-            autoFocus
+            focusDelay={350}
             maxLength={40}
             returnKeyType="next"
             submitBehavior="submit"
@@ -86,7 +86,7 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
             accessibilityLabel="Your name"
             style={{ marginTop: 6 }}
           />
-          <Label style={{ paddingHorizontal: 0, paddingTop: 26 }}>Others in the group (they can also be added later)</Label>
+          <Label style={{ paddingHorizontal: 0, paddingTop: 26 }}>Others</Label>
           {others.map((o, i) => (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Field

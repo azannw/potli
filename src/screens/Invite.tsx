@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Share, View } from 'react-native';
+import { ScrollView, Share, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
 import { Field, Icon, Label, Nav, Row, Screen, Sheet, T, TextAction } from '../ui';
@@ -39,35 +39,32 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
       <Nav
         back={fresh ? undefined : () => navigation.goBack()}
         title={fresh ? group?.name ?? 'Your group' : 'Invite'}
-        right={fresh ? [{ label: 'Done', strong: true, onPress: () => navigation.replace('Group', { gid }) }] : []}
+        right={fresh ? [{ label: 'Done', strong: true, onPress: () => navigation.replace('Group', { gid, name: group?.name }) }] : []}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 14, lineHeight: 20, color: C.fg2 }}>
-          {fresh ? 'The group is ready. ' : ''}People join with this code and pick their name.
+          People join with this code and pick their name.
         </T>
-        <Pressable
-          onPress={copy}
-          accessibilityRole="button"
-          accessibilityLabel={copied ? 'Code copied' : `Copy the code ${code}`}
-          style={({ pressed }) => [
-            {
-              marginHorizontal: 12,
-              marginTop: 16,
-              paddingVertical: 22,
-              borderRadius: 14,
-              backgroundColor: pressed ? C.s2 : C.s1,
-              flexDirection: 'row',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: 14,
-            },
-          ]}>
+        <View
+          accessible
+          accessibilityLabel={`Group code ${code}`}
+          style={{
+            marginHorizontal: 12,
+            marginTop: 16,
+            paddingVertical: 22,
+            borderRadius: 14,
+            backgroundColor: C.s1,
+            flexDirection: 'row',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: 14,
+          }}>
           {parts.map((p, i) => (
             <T key={i} style={{ fontFamily: F.semibold, fontSize: 28, lineHeight: 34, letterSpacing: 3, color: C.fg }}>
               {p}
             </T>
           ))}
-        </Pressable>
+        </View>
         <View style={{ flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Icon name={copied ? 'ok' : 'copy'} size={17} color={C.fg2} />
