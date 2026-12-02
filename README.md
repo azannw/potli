@@ -27,7 +27,7 @@ Download the APK from the [latest release](https://github.com/azannw/potli/relea
 
 ## Your data
 
-Your own money and places stay on your phone. Only groups go online.
+Your own money and places stay on your phone. 
 
 ## Contact
 
