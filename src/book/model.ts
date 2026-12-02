@@ -113,6 +113,10 @@ export interface Settings {
   askedNotify?: boolean;
   /** Each month starts with what was left at the end of the month before. */
   carry?: boolean;
+  /** The group opened last, so the notification's Groups icon can go straight back to it. */
+  lastGroup?: string;
+  /** The notification's Groups icon opens the list of groups instead of a group. */
+  groupsList?: boolean;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

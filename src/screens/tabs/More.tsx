@@ -47,7 +47,7 @@ async function allowNotifications(): Promise<boolean> {
 export default function More({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
   const s = book.settings;
-  const [sheet, setSheet] = useState<null | 'reminder' | 'start'>(null);
+  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups'>(null);
 
   const toggleQuick = async (on: boolean) => {
     if (on && !(await allowNotifications())) return;
@@ -151,6 +151,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             onPress={() => toggleQuick(!s.quickAdd)}
             right={<Switch on={s.quickAdd} onChange={toggleQuick} a11y="Quick add in notifications" />}
           />
+          {s.quickAdd ? (
+            <Item
+              label="Groups icon opens"
+              value={s.groupsList ? 'All groups' : 'Last group'}
+              chevron
+              onPress={() => setSheet('groups')}
+            />
+          ) : null}
           <Item label="Daily reminder" value={s.reminder ? timeLabel(s.remindAt) : 'Off'} chevron onPress={() => setSheet('reminder')} />
         </Box>
         <Box>
@@ -195,6 +203,20 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             }}
           />
         </ScrollView>
+      </Sheet>
+
+      <Sheet open={sheet === 'groups'} onClose={() => setSheet(null)} title="Groups icon opens">
+        <Choices
+          items={[
+            { key: 'last', label: 'Last group', sub: 'Or your only group' },
+            { key: 'list', label: 'All groups' },
+          ]}
+          value={s.groupsList ? 'list' : 'last'}
+          onPick={(k) => {
+            setSheet(null);
+            setSettings({ groupsList: k === 'list' });
+          }}
+        />
       </Sheet>
 
       <Sheet open={sheet === 'start'} onClose={() => setSheet(null)} title="Month starts on">

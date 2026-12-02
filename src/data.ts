@@ -11,6 +11,8 @@ import {
   orderBy,
   onSnapshot,
   getDoc,
+  getDocs,
+  getDocsFromCache,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -176,6 +178,30 @@ export function useGroups(uid: string | null): { groups: Group[]; loading: boole
     );
   }, [uid]);
   return { groups, loading };
+}
+
+/**
+ * The groups you are in, for a one-off decision outside a screen. The phone's own
+ * copy answers at once; the server is asked only when that copy is empty.
+ */
+export async function myGroups(): Promise<Array<{ id: string; name: string }>> {
+  const uid = currentUid();
+  if (!uid) return [];
+  const q = query(collection(db(), 'groups'), where('memberUids', 'array-contains', uid));
+  const pick = (snap: { docs: Array<{ id: string; data: () => any }> }) =>
+    snap.docs.map((d) => ({ id: d.id, name: typeof d.data()?.name === 'string' ? d.data().name : '' }));
+  try {
+    const cached = await getDocsFromCache(q);
+    if (!cached.empty) return pick(cached);
+  } catch {
+    // nothing on the phone yet
+  }
+  try {
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000));
+    return pick(await Promise.race([getDocs(q), timeout]));
+  } catch {
+    return [];
+  }
 }
 
 export function useGroup(gid: string): Group | null {

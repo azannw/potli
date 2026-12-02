@@ -27,3 +27,12 @@ export type Stack = {
 };
 
 export type Props<K extends keyof Stack> = NativeStackScreenProps<Stack, K>;
+
+/**
+ * Where the notification's Groups icon goes: your only group, else the group you
+ * opened last while you are still in it, else null (the list of groups).
+ */
+export function groupTarget<G extends { id: string }>(groups: G[], last?: string): G | null {
+  if (groups.length === 1) return groups[0];
+  return groups.find((g) => g.id === last) ?? null;
+}

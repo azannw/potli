@@ -5,11 +5,11 @@ import { createNavigationContainerRef, DarkTheme, NavigationContainer, StackActi
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedApp } from '@react-native-firebase/messaging';
 import { C, F } from './src/theme';
-import { useUid } from './src/data';
+import { myGroups, useUid } from './src/data';
 import { UidContext } from './src/uid';
 import { Button, Logo, T, toast, ToastHost } from './src/ui';
 import { askForQuickAddOnce, catchUp, getBook, loadBook, Native, setSettings, syncNotifications, useReady } from './src/book/store';
-import type { Stack } from './src/nav';
+import { groupTarget, type Stack } from './src/nav';
 import Main from './src/screens/Main';
 import Add from './src/screens/Add';
 import Cat from './src/screens/Cat';
@@ -53,20 +53,41 @@ function routeUrl(url: string | null) {
     else nav.navigate('Add', { kind });
     return;
   }
-  const tab = /^hisaab:\/\/(activity|groups)$/.exec(url);
-  if (tab) {
-    nav.navigate('Main', { tab: tab[1] as 'activity' | 'groups' });
+  if (url === 'hisaab://groups') {
+    openGroupsLink();
+    return;
+  }
+  if (url === 'hisaab://activity') {
+    nav.navigate('Main', { tab: 'activity' });
     return;
   }
   if (url === 'hisaab://search' && cur?.name !== 'Search') nav.navigate('Search');
 }
 
-function openGroup(gid?: string) {
+function openGroup(gid?: string, name?: string) {
   if (!gid || !nav.isReady()) return;
   // Back to Main (the same one, so its tabs keep their place) on Groups, then the
   // group on top: Back from the group always lands on Groups and never on a copy.
   nav.dispatch(StackActions.popTo('Main', { tab: 'groups' }));
-  nav.navigate('Group', { gid });
+  nav.navigate('Group', name ? { gid, name } : { gid });
+}
+
+/**
+ * The notification's Groups icon: straight into your only group, or the one you
+ * opened last. More can send it to the list of groups instead.
+ */
+async function openGroupsLink() {
+  const s = getBook().settings;
+  const target = s.groupsList ? null : groupTarget(await myGroups(), s.lastGroup);
+  if (!nav.isReady()) return;
+  const cur = nav.getCurrentRoute();
+  if (!target) {
+    nav.navigate('Main', { tab: 'groups' });
+    return;
+  }
+  // Already looking at it: stay, rather than slide the same group in again.
+  if (cur?.name === 'Group' && (cur.params as { gid?: string } | undefined)?.gid === target.id) return;
+  openGroup(target.id, target.name || undefined);
 }
 
 function Splash() {

@@ -6,7 +6,7 @@ import { currentUid, registerDevice, useEntries, useGroup } from '../data';
 import { balances, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
 import { summaryText } from '../summary';
 import { useFmt } from '../parts';
-import { getBook } from '../book/store';
+import { getBook, rememberGroup } from '../book/store';
 import type { Props } from '../nav';
 
 type Item = { type: 'head'; date: string; spent: number } | { type: 'entry'; e: Entry; last: boolean };
@@ -51,6 +51,11 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       clearTimeout(t);
     };
   }, [navigation]);
+
+  // Once it has loaded (so you are in it), the notification's Groups icon comes back here.
+  useEffect(() => {
+    if (group) rememberGroup(gid);
+  }, [group, gid]);
 
   // A group that never loads (left, removed, or no internet the first time).
   const [gaveUp, setGaveUp] = useState(false);

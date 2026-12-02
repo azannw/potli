@@ -190,6 +190,8 @@ export function cleanBook(raw: any): Book | null {
     last: rs.last && typeof rs.last === 'object' ? rs.last : {},
     ...(rs.askedNotify === true ? { askedNotify: true } : {}),
     ...(rs.carry === true ? { carry: true } : {}),
+    ...(isId(rs.lastGroup) ? { lastGroup: rs.lastGroup } : {}),
+    ...(rs.groupsList === true ? { groupsList: true } : {}),
   };
   return {
     v: 1,
@@ -481,6 +483,12 @@ export function deleteSaved(id: string) {
 
 export function setSettings(patch: Partial<Settings>) {
   commit({ ...book, settings: { ...book.settings, ...patch } });
+}
+
+/** Kept so the notification's Groups icon can open this group again. */
+export function rememberGroup(gid: string) {
+  if (!ready || book.settings.lastGroup === gid) return;
+  setSettings({ lastGroup: gid });
 }
 
 /** Replaces everything with a backup. The caller has already asked. */
