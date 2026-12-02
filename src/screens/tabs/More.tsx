@@ -167,25 +167,25 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     }
   };
 
+  // One button for both kinds of backup: Potli's own replaces everything, Money Manager's adds to it.
   const restore = async () => {
-    let text: string | null = null;
+    let file: { kind: 'mm' | 'text'; text: string } | null = null;
     try {
-      text = (await Native?.openText()) ?? null;
-    } catch {
-      toast('Could not open that file');
+      file = (await Native?.openBackup()) ?? null;
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'not-mm') notABackup();
+      else toast('Could not open that file');
       return;
     }
-    if (!text) return;
+    if (!file) return;
+    if (file.kind === 'mm') return fromMoneyManager(file.text);
     let next = null;
     try {
-      next = cleanBook(JSON.parse(text));
+      next = cleanBook(JSON.parse(file.text));
     } catch {
       next = null;
     }
-    if (!next) {
-      Alert.alert('Not a Potli backup', 'Pick a file made with Back up.');
-      return;
-    }
+    if (!next) return notABackup();
     const list = sortTxns(next.txns);
     const span = list.length ? ` from ${shortDate(list[list.length - 1].date)} to ${shortDate(list[0].date)}` : '';
     const restored = next;
@@ -206,19 +206,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     );
   };
 
-  // Import from Money Manager: its backup's accounts, categories and entries are added, never replaced.
-  const fromMoneyManager = async () => {
-    if (!Native?.openMmBackup) return;
-    let text: string | null = null;
-    try {
-      text = await Native.openMmBackup();
-    } catch (e) {
-      if ((e as { code?: string })?.code === 'not-mm') {
-        Alert.alert('Not a Money Manager backup', 'In Money Manager, make a backup file (More, then Backup). Then pick the .mmbak file here.');
-      } else toast('Could not open that file');
-      return;
-    }
-    if (!text) return;
+  const notABackup = () =>
+    Alert.alert(
+      'Not a backup',
+      'Pick a file made with Back up in Potli, or a Money Manager backup (.mmbak: in Money Manager, More, then Backup).',
+    );
+
+  // A Money Manager backup: its accounts, categories and entries are added, never replaced.
+  const fromMoneyManager = (text: string) => {
     let data: MmData;
     try {
       data = JSON.parse(text);
@@ -341,7 +336,6 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         <Box>
           <Item label="Back up" strong onPress={backup} />
           <Item label="Export to Excel" strong onPress={exportXlsx} />
-          <Item label="Import from Money Manager" strong onPress={fromMoneyManager} />
           <Item label="Restore from a backup" strong onPress={restore} />
         </Box>
         <T v="label" style={{ paddingHorizontal: 16, lineHeight: 18 }}>

@@ -44,7 +44,6 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   private val io = Executors.newSingleThreadExecutor()
   private var pendingSave: Pair<Promise, (Uri) -> Unit>? = null
   private var pendingOpen: Promise? = null
-  private var pendingMm: Promise? = null
   private var pendingPhoto: Promise? = null
 
   // Tells the PC Manager screen that the session changed. Declared before init, which hands it to PcHub.
@@ -109,7 +108,7 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
 
   /**
    * Resolves {version, url} of a newer Potli, or null. On opening the app it asks
-   * GitHub when the last check is 30 minutes old; `now` (Check for updates) always
+   * GitHub when the last check is 25 minutes old; `now` (Check for updates) always
    * asks, and also returns a version whose banner was closed.
    */
   @ReactMethod
@@ -279,9 +278,14 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     }
   }
 
-  /** Android's file picker; resolves with the file's text, or null if nothing was picked. */
+  /**
+   * One file picker for Restore: a Potli backup or a Money Manager backup.
+   * Resolves {kind: "mm", text} for a Money Manager file (read into JSON here),
+   * {kind: "text", text} for anything else, or null if nothing was picked.
+   * Rejects "not-mm" for a database that is not a Money Manager backup.
+   */
   @ReactMethod
-  fun openText(promise: Promise) {
+  fun openBackup(promise: Promise) {
     val act = ctx.currentActivity
     if (act == null || pendingOpen != null) {
       promise.resolve(null)
@@ -295,26 +299,6 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
       act.startActivityForResult(intent, REQ_OPEN)
     } catch (e: Exception) {
       pendingOpen = null
-      promise.reject("open", e)
-    }
-  }
-
-  /** Import from Money Manager: picks its backup (.mmbak) and reads it as JSON; null when nothing was picked. */
-  @ReactMethod
-  fun openMmBackup(promise: Promise) {
-    val act = ctx.currentActivity
-    if (act == null || pendingMm != null) {
-      promise.resolve(null)
-      return
-    }
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-      .addCategory(Intent.CATEGORY_OPENABLE)
-      .setType("*/*")
-    pendingMm = promise
-    try {
-      act.startActivityForResult(intent, REQ_MM)
-    } catch (e: Exception) {
-      pendingMm = null
       promise.reject("open", e)
     }
   }
@@ -356,16 +340,16 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
           }
         }
       }
-      REQ_MM -> {
-        val promise = pendingMm ?: return
-        pendingMm = null
+      REQ_OPEN -> {
+        val promise = pendingOpen ?: return
+        pendingOpen = null
         if (resultCode != Activity.RESULT_OK || uri == null) {
           promise.resolve(null)
           return
         }
         io.execute {
           // SQLite reads a file, not a stream: a copy in the cache, deleted after.
-          val copy = File(ctx.cacheDir, "mm-import.db")
+          val copy = File(ctx.cacheDir, "backup-open.db")
           try {
             ctx.contentResolver.openInputStream(uri)!!.use { input ->
               copy.outputStream().use { out ->
@@ -375,12 +359,23 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
                   val n = input.read(buf)
                   if (n < 0) break
                   total += n
-                  if (total > MAX_MM) throw IllegalArgumentException("not-mm")
+                  if (total > MAX_MM) throw IllegalStateException("too-big")
                   out.write(buf, 0, n)
                 }
               }
             }
-            promise.resolve(MmBackup.read(copy))
+            val head = ByteArray(16)
+            val got = copy.inputStream().use { it.read(head) }
+            val out = Arguments.createMap()
+            if (got >= 15 && String(head, 0, 15, Charsets.US_ASCII) == "SQLite format 3") {
+              out.putString("kind", "mm")
+              out.putString("text", MmBackup.read(copy))
+            } else {
+              if (copy.length() > MAX_OPEN) throw IllegalStateException("too-big")
+              out.putString("kind", "text")
+              out.putString("text", copy.readText(Charsets.UTF_8))
+            }
+            promise.resolve(out)
           } catch (e: IllegalArgumentException) {
             promise.reject("not-mm", e)
           } catch (e: Exception) {
@@ -388,25 +383,6 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
           } finally {
             copy.delete()
             File(copy.path + "-journal").delete()
-          }
-        }
-      }
-      REQ_OPEN -> {
-        val promise = pendingOpen ?: return
-        pendingOpen = null
-        if (resultCode != Activity.RESULT_OK || uri == null) {
-          promise.resolve(null)
-          return
-        }
-        io.execute {
-          try {
-            ctx.contentResolver.openInputStream(uri)!!.use { input ->
-              val bytes = input.readBytes()
-              if (bytes.size > MAX_OPEN) throw IllegalStateException("too-big")
-              promise.resolve(String(bytes, Charsets.UTF_8))
-            }
-          } catch (e: Exception) {
-            promise.reject("open", e)
           }
         }
       }
@@ -601,7 +577,6 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     private const val REQ_SAVE = 7101
     private const val REQ_OPEN = 7102
     private const val MAX_OPEN = 30 * 1024 * 1024
-    private const val REQ_MM = 7103
     private const val REQ_PHOTO = 7104
     private const val REQ_CAMERA = 7105
     private const val MAX_MM = 200L * 1024 * 1024

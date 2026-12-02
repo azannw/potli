@@ -12,20 +12,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Tells you when a newer Potli is on GitHub. It reads the latest release (one
- * request, nothing about you is sent) each time the app opens (at most every
- * 30 minutes) and every 12 hours in the background, keeps what it found for the
- * banner in the app, and posts one notification per new version.
+ * Tells you when a newer Potli is on GitHub, however the app was installed. It
+ * reads the latest release (one small request, nothing about you is sent) when
+ * the app opens and every 25 minutes in the background, keeps what it found for
+ * the banner in the app, and posts one notification per new version.
  */
 object Updates {
   const val ACTION = "com.azannw.split.UPDATE_CHECK"
   private const val CODE = 3
   private const val ID = 73
   private const val MIN = 60L * 1000
-  /** On opening the app: fresh enough if checked in the last 30 minutes. */
-  const val ON_OPEN = 30 * MIN
-  /** In the background: every 12 hours. */
-  private const val EVERY = 12 * 60 * MIN
+  /** On opening the app: fresh enough if checked in the last 25 minutes. */
+  const val ON_OPEN = 25 * MIN
+  /** In the background: every 25 minutes (inexact; Android may batch it while the phone sleeps). */
+  private const val EVERY = 25 * MIN
   private const val API = "https://api.github.com/repos/azannw/potli/releases/latest"
   const val PAGE = "https://github.com/azannw/potli/releases/latest"
 
@@ -59,7 +59,7 @@ object Updates {
   }
 
   /** Checks now when the last check is older than `maxAge` (0: always), and books the next background one. */
-  fun ensure(ctx: Context, maxAge: Long = EVERY - 60 * MIN, done: (() -> Unit)? = null) {
+  fun ensure(ctx: Context, maxAge: Long = EVERY - 5 * MIN, done: (() -> Unit)? = null) {
     schedule(ctx)
     val last = Notifier.prefs(ctx).getLong("updCheckedAt", 0)
     if (System.currentTimeMillis() - last >= maxAge) check(ctx, done) else done?.invoke()

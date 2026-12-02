@@ -27,7 +27,8 @@ export interface NativeApi {
   save(name: string, text: string): Promise<boolean>;
   saveAs(fileName: string, mime: string, text: string): Promise<boolean>;
   saveZipAs(fileName: string, mime: string, files: Record<string, string>): Promise<boolean>;
-  openText(): Promise<string | null>;
+  /** Restore's one picker: a Money Manager backup read as JSON (kind 'mm', src/book/mm.ts), any other file as text. Null when none was picked. Rejects "not-mm". */
+  openBackup(): Promise<{ kind: 'mm' | 'text'; text: string } | null>;
   sync(info: Record<string, unknown>): void;
   notificationsAllowed(): Promise<boolean>;
   openNotificationSettings(): void;
@@ -51,8 +52,6 @@ export interface NativeApi {
   pcStop?(): void;
   pcStatus?(): Promise<PcState>;
   pcReply?(id: number, status: number, body: string): void;
-  /** Import from Money Manager: its backup read as JSON (src/book/mm.ts), null when none was picked. Rejects "not-mm". */
-  openMmBackup?(): Promise<string | null>;
   /** A light tick under the finger, like the keyboard's. */
   tick?(): void;
   textSize?(): Promise<number>;
