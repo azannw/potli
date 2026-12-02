@@ -8,7 +8,7 @@ import { sourceName, WHY_LABEL, type Seen } from '../../book/capture';
 import { plain, rsx } from '../../money';
 import type { Txn } from '../../book/model';
 import { addDays, byDay, counts, DAYS, inRange, iso, MONTHS, monthDiff, monthFigures, namedPeriod, parts, periodAt, shiftPeriod, statAmount, weekday } from '../../book/calc';
-import { CalendarGrid, cellAmount, MonthSheet, PeriodBar, PillButton, TxnRow, UpdateBanner, useFmt, type DayMark } from '../../parts';
+import { CalendarGrid, cellAmount, MonthSheet, PeriodBar, PillButton, TxnRow, UpdateBanner, useFigureHide, useFmt, type DayMark } from '../../parts';
 import type { Stack, TabKey } from '../../nav';
 
 type View3 = 'daily' | 'cal' | 'monthly';
@@ -150,6 +150,7 @@ export default function Activity({
 }) {
   const book = useBook();
   const { f, hide } = useFmt();
+  const top = useFigureHide();
   const carry = !!book.settings.carry;
   const startDay = book.settings.monthStart;
   const now = useToday();
@@ -274,6 +275,7 @@ export default function Activity({
   const left = view === 'monthly' ? yearSums.in - yearSums.out : carry ? tot.left : tot.income - spent;
   const figures = (
     <Figures
+      {...top}
       items={[
         { label: 'Income', value: f(view === 'monthly' ? yearSums.in : tot.income), color: C.income },
         { label: 'Expenses', value: f(view === 'monthly' ? yearSums.out : spent), color: C.expense },

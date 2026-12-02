@@ -66,6 +66,8 @@ export interface NativeApi {
   /** A newer Potli on GitHub ({version, url}), or null. `now` asks GitHub even if it did a moment ago. */
   updateCheck?(now: boolean): Promise<{ version: string; url: string } | null>;
   updateDismiss?(version: string): void;
+  /** Android's clock picker: {hour, minute}, or null when closed. */
+  pickTime?(hour: number, minute: number): Promise<{ hour: number; minute: number } | null>;
   setTextSize?(scale: number): void;
 }
 
@@ -436,8 +438,9 @@ export function syncNotifications() {
 
 // ---------------------------------------------------------------- entries
 
-export function addTxn(t: Omit<Txn, 'id' | 'created'> & { id?: string }): Txn {
-  const full: Txn = { ...t, id: t.id ?? newId(), created: Date.now() };
+/** `created` is the entry's time: now, unless a time was picked for it. */
+export function addTxn(t: Omit<Txn, 'id' | 'created'> & { id?: string; created?: number }): Txn {
+  const full: Txn = { ...t, id: t.id ?? newId(), created: t.created ?? Date.now() };
   const last = { ...book.settings.last };
   if (full.kind === 'transfer') last.transfer = { account: full.account, to: full.to };
   else if (!full.adjust) last[full.kind] = { account: full.account, cat: full.cat };

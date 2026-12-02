@@ -3,6 +3,7 @@ import {
   AccessibilityRole,
   ActivityIndicator,
   Animated,
+  PanResponder,
   BackHandler,
   Easing,
   Keyboard,
@@ -585,25 +586,51 @@ export function Item({
 }
 
 /** Three small figures in a row: Income, Expenses, Balance. */
-export function Figures({ items, style }: { items: Array<{ label: string; value: string; color?: string }>; style?: StyleProp<ViewStyle> }) {
-  return (
-    <View style={[s.figs, style]}>
-      {items.map((it) => (
-        <React.Fragment key={it.label}>
-          <View style={{ flex: 1, gap: 3, minWidth: 0, alignItems: 'center' }}>
-            <T v="label" lines={1}>
-              {it.label}
-            </T>
-            <Text
-              style={[TEXT.fig, tnum, { fontSize: it.value.length <= 8 ? 17 : it.value.length <= 11 ? 15 : 13 }, it.color ? { color: it.color } : null]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}>
-              {it.value}
-            </Text>
+/**
+ * The figures at the top of a page. With onPress, a tap hides them (an eye in each
+ * place) and a tap on the eye shows them again.
+ */
+export function Figures({
+  items,
+  style,
+  hidden,
+  onPress,
+}: {
+  items: Array<{ label: string; value: string; color?: string }>;
+  style?: StyleProp<ViewStyle>;
+  hidden?: boolean;
+  onPress?: () => void;
+}) {
+  const row = items.map((it) => (
+    <React.Fragment key={it.label}>
+      <View style={{ flex: 1, gap: 3, minWidth: 0, alignItems: 'center' }}>
+        <T v="label" lines={1}>
+          {it.label}
+        </T>
+        {hidden ? (
+          <View style={{ height: 22, justifyContent: 'center' }}>
+            <Icon name="eye" size={20} color={C.fg2} />
           </View>
-        </React.Fragment>
-      ))}
-    </View>
+        ) : (
+          <Text
+            style={[TEXT.fig, tnum, { fontSize: it.value.length <= 8 ? 17 : it.value.length <= 11 ? 15 : 13 }, it.color ? { color: it.color } : null]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}>
+            {it.value}
+          </Text>
+        )}
+      </View>
+    </React.Fragment>
+  ));
+  if (!onPress) return <View style={[s.figs, style]}>{row}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={hidden ? 'Show the amounts' : 'Hide the amounts'}
+      style={({ pressed }) => [s.figs, style, pressed && { opacity: 0.6 }]}>
+      {row}
+    </Pressable>
   );
 }
 
@@ -963,45 +990,82 @@ export function ToastHost() {
   const insets = useSafeAreaInsets();
   const [msg, setMsg] = useState<ToastMsg | null>(null);
   const a = useRef(new Animated.Value(0)).current;
+  // Where the finger has thrown it: any way out (left, right, up, down) closes it.
+  const pan = useRef(new Animated.ValueXY()).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const close = useRef(() => {
+    if (timer.current) clearTimeout(timer.current);
+    setMsg(null);
+    pan.setValue({ x: 0, y: 0 });
+  }).current;
 
   useEffect(() => {
     pushToast = (m) => {
+      pan.setValue({ x: 0, y: 0 });
       setMsg(m);
       a.setValue(0);
       Animated.timing(a, { toValue: 1, duration: 160, useNativeDriver: true }).start();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         Animated.timing(a, { toValue: 0, duration: 160, useNativeDriver: true }).start(({ finished }) => {
-          if (finished) setMsg(null);
+          if (finished) close();
         });
       }, m.action ? 5000 : 2600);
     };
     return () => {
       pushToast = null;
     };
-  }, [a]);
+  }, [a, pan, close]);
+
+  const swipe = useRef(
+    PanResponder.create({
+      // Only a drag takes it: a tap still reaches the action button.
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+      onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
+      onPanResponderRelease: (_, g) => {
+        const far = Math.abs(g.dx) > 70 || Math.abs(g.dy) > 36 || Math.abs(g.vx) > 0.7 || Math.abs(g.vy) > 0.7;
+        if (!far) {
+          Animated.spring(pan, { toValue: { x: 0, y: 0 }, useNativeDriver: false, bounciness: 6 }).start();
+          return;
+        }
+        Animated.timing(pan, { toValue: { x: g.dx * 5, y: g.dy * 5 }, duration: 160, useNativeDriver: false }).start(close);
+      },
+      onPanResponderTerminate: () => Animated.spring(pan, { toValue: { x: 0, y: 0 }, useNativeDriver: false }).start(),
+    }),
+  ).current;
 
   if (!msg) return null;
+  const away = Animated.add(Animated.multiply(pan.x, pan.x), Animated.multiply(pan.y, pan.y));
   return (
     <Animated.View
       pointerEvents="box-none"
       style={[
-        s.toast,
+        s.toastWrap,
         { top: insets.top + 6, opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) }] },
       ]}>
-      <T style={{ flex: 1, fontSize: 15 }} lines={2}>
-        {msg.text}
-      </T>
-      {msg.action ? (
-        <TextAction
-          label={msg.action.label}
-          onPress={() => {
-            msg.action?.onPress();
-            setMsg(null);
-          }}
-        />
-      ) : null}
+      <Animated.View
+        {...swipe.panHandlers}
+        style={[
+          s.toast,
+          {
+            opacity: away.interpolate({ inputRange: [0, 22500], outputRange: [1, 0.2], extrapolate: 'clamp' }),
+            transform: [{ translateX: pan.x }, { translateY: pan.y }],
+          },
+        ]}>
+        <T style={{ flex: 1, fontSize: 15 }} lines={2}>
+          {msg.text}
+        </T>
+        {msg.action ? (
+          <TextAction
+            label={msg.action.label}
+            onPress={() => {
+              msg.action?.onPress();
+              close();
+            }}
+          />
+        ) : null}
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -1384,10 +1448,8 @@ export const s = StyleSheet.create({
   tile: { padding: 3 },
   tileIn: { height: 52, borderRadius: 14, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   tileText: { fontFamily: F.regular, fontSize: 14.5, color: C.fg, textAlign: 'center' },
+  toastWrap: { position: 'absolute', left: 12, right: 12 },
   toast: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
     minHeight: 52,
     borderRadius: 12,
     backgroundColor: C.s2,

@@ -64,6 +64,17 @@ export function whenLabel(date: string, madeAt?: number, now = today(), anyDay =
   return madeAt && (anyDay || today(new Date(madeAt)) === date) ? `${day}, ${clock(madeAt)}` : day;
 }
 
+/** "03/12/2026 (Thu)", as Money Manager writes an entry's date. */
+export function mmDate(s: string): string {
+  return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} (${DAYS[weekday(s)]})`;
+}
+
+/** The moment a day's clock shows hour:minute, on this phone's time. */
+export function atTime(date: string, hour: number, minute: number): number {
+  const [y, m, d] = parts(date);
+  return new Date(y, m - 1, d, hour, minute).getTime();
+}
+
 /** "Today", "Yesterday", or "Sun 30". */
 export function dayHead(s: string, now = today()): string {
   if (s === now) return 'Today';

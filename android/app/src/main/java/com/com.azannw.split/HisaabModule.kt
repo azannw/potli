@@ -129,6 +129,41 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   @ReactMethod
   fun updateDismiss(version: String) = Updates.dismiss(ctx, version)
 
+  /** Android's clock picker, in the app's dark dialog style. Resolves {hour, minute}, or null if closed. */
+  @ReactMethod
+  fun pickTime(hour: Int, minute: Int, promise: Promise) {
+    val act = ctx.currentActivity
+    if (act == null) {
+      promise.resolve(null)
+      return
+    }
+    UiThreadUtil.runOnUiThread {
+      var done = false
+      val dialog = android.app.TimePickerDialog(
+        act,
+        { _, h, m ->
+          if (!done) {
+            done = true
+            promise.resolve(Arguments.createMap().apply {
+              putInt("hour", h)
+              putInt("minute", m)
+            })
+          }
+        },
+        hour,
+        minute,
+        android.text.format.DateFormat.is24HourFormat(act),
+      )
+      dialog.setOnDismissListener {
+        if (!done) {
+          done = true
+          promise.resolve(null)
+        }
+      }
+      dialog.show()
+    }
+  }
+
   /** A photo for an entry: "camera" takes one, "gallery" picks one. Resolves its saved path, or null. */
   @ReactMethod
   fun pickPhoto(from: String, promise: Promise) {

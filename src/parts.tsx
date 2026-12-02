@@ -6,13 +6,14 @@ import { AppState, Linking, Pressable, Text, TextInput, View } from 'react-nativ
 import { C, F } from './theme';
 import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap, toast } from './ui';
 import type { InputRef } from './ui';
-import { Native, useBookValue } from './book/store';
+import { Native, setSettings, useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
   addDays,
   addMonths,
   daysIn,
   iso,
+  mmDate,
   MON,
   MONTHS,
   parts,
@@ -21,16 +22,16 @@ import {
   today,
   weekday,
 } from './book/calc';
-import { plain, rsx, typingAmount, parseRupees } from './money';
+import { clock, plain, rsx, typingAmount, parseRupees } from './money';
 
 // ---------------------------------------------------------------- money text
 
 export const MINUS = '−';
 export const HIDDEN = '****';
 
-/** Formatting that follows the "hide amounts" switch. */
+/** Money formatting. Amounts in rows always show; only the top figures hide (useFigureHide). */
 export function useFmt() {
-  const hide = useBookValue((b) => b.settings.hide);
+  const hide = false;
   return useMemo(() => {
     // A minus stays a minus: a card's debt must never read like money you have.
     const f = (paisa: number) => (hide ? HIDDEN : paisa < 0 ? `${MINUS}${plain(paisa)}` : plain(paisa));
@@ -501,6 +502,37 @@ export function MonthSheet({
  * with an arrow either side to step them (a tap on them opens a picker), and on
  * the right what to show.
  */
+/**
+ * "Date   03/12/2026 (Thu)   2:17 am", as Money Manager writes it. The date and the
+ * time are two taps; with no onTime the time shows but cannot change.
+ */
+export function DateTimeRow({ date, ms, onDate, onTime }: { date: string; ms?: number; onDate: () => void; onTime?: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingLeft: 14, paddingRight: 8 }}>
+      <T style={{ flex: 1 }}>Date</T>
+      <Pressable
+        onPress={onDate}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel={`Date ${mmDate(date)}. Change`}
+        style={({ pressed }) => ({ paddingVertical: 12, paddingHorizontal: 6, opacity: pressed ? 0.5 : 1 })}>
+        <T style={{ color: C.fg2 }}>{mmDate(date)}</T>
+      </Pressable>
+      {ms !== undefined ? (
+        <Pressable
+          onPress={onTime}
+          disabled={!onTime}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={`Time ${clock(ms)}${onTime ? '. Change' : ''}`}
+          style={({ pressed }) => ({ paddingVertical: 12, paddingHorizontal: 6, opacity: pressed ? 0.5 : 1 })}>
+          <T style={{ color: C.fg, fontSize: 17 }}>{clock(ms)}</T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 /** The note as the last line of a details box, as on your own entries and group expenses. */
 export function NoteRow({
   inputRef,
@@ -517,7 +549,7 @@ export function NoteRow({
 }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingLeft: 14, paddingRight: 14 }}>
-      <T>Note</T>
+      <T style={{ width: 64 }}>Note</T>
       <TextInput
         ref={inputRef}
         value={value}
@@ -528,10 +560,16 @@ export function NoteRow({
         maxLength={maxLength}
         returnKeyType="done"
         accessibilityLabel="Note"
-        style={{ flex: 1, textAlign: 'right', fontFamily: F.regular, fontSize: 16, color: C.fg2, paddingVertical: 12, paddingHorizontal: 0 }}
+        style={{ flex: 1, textAlign: 'left', fontFamily: F.regular, fontSize: 16, color: C.fg, paddingVertical: 12, paddingHorizontal: 0 }}
       />
     </View>
   );
+}
+
+/** The top figures of a page: a tap hides them, a tap on the eye shows them. Remembered. */
+export function useFigureHide() {
+  const hidden = useBookValue((b) => b.settings.hide);
+  return { hidden, onPress: () => setSettings({ hide: !hidden }) };
 }
 
 let toldUpdated = false;
@@ -728,7 +766,7 @@ export function PeopleRows({
                   accessibilityLabel={`${p.name}'s amount`}
                   style={{
                     minWidth: 96,
-                    textAlign: 'right',
+                    textAlign: 'left',
                     fontFamily: F.regular,
                     fontSize: 16,
                     color: C.fg,

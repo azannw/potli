@@ -5,8 +5,7 @@ import { Box, Button, Choices, Field, Footer, Item, Label, Nav, Screen, Sheet, T
 import type { InputRef } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
 import { computeSplit, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
-import { whenLabel } from '../book/calc';
-import { DateSheet, NoteRow, parseTyped, PeopleRows } from '../parts';
+import { DateSheet, DateTimeRow, NoteRow, parseTyped, PeopleRows } from '../parts';
 import { useBook } from '../book/store';
 import type { Props } from '../nav';
 
@@ -157,7 +156,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
           {/* As on your own entries: the note is the last line of the box, and the name in the list. */}
           <Box style={{ marginTop: 16 }}>
             <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
-            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()), undefined, !id)} chevron onPress={() => setSheet('date')} />
+            <DateTimeRow date={date} ms={existing?.createdAt ?? (id ? undefined : Date.now())} onDate={() => setSheet('date')} />
             <NoteRow value={title} onChange={setTitle} maxLength={60} />
           </Box>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 16 }}>

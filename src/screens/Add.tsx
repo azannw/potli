@@ -36,8 +36,8 @@ import {
 } from '../book/store';
 import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
-import { balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today, whenLabel } from '../book/calc';
-import { DateSheet, namesOf, NoteRow, parseTyped, PeopleRows, useFmt } from '../parts';
+import { atTime, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
+import { DateSheet, DateTimeRow, namesOf, NoteRow, parseTyped, PeopleRows, useFmt } from '../parts';
 import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
@@ -136,6 +136,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     existing ? existing.to : savedTo ?? (valid(capTo) && capTo !== (valid(capFrom) ? capFrom : start.account) ? capTo : start.to),
   );
   const [date, setDate] = useState(existing?.date ?? params.date ?? fromCap?.date ?? now);
+  const [pickedTime, setPickedTime] = useState<[number, number] | null>(null);
 
   // Opening an entry the phone recorded is seeing it: its dot goes.
   useEffect(() => {
@@ -374,7 +375,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       patchEntry(existing.pay.gid, existing.pay.eid, { amount, date });
     }
     if (existing) {
-      const next: Txn = { ...existing, ...base };
+      const next: Txn = { ...existing, ...base, ...(pickedTime ? { created: atTime(date, pickedTime[0], pickedTime[1]) } : {}) };
       if (!base.split) delete next.split;
       if (!base.savings) delete next.savings;
       if (!base.place) delete next.place;
@@ -388,7 +389,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     } else {
       let repeat: string | undefined;
       if (every && !split) repeat = addRepeat({ every, anchor: date, done: 1, t: draft() }).id;
-      const made = addTxn({ ...base, ...(repeat ? { repeat } : {}) });
+      const made = addTxn({ ...base, ...(repeat ? { repeat } : {}), ...(pickedTime ? { created: atTime(date, pickedTime[0], pickedTime[1]) } : {}) });
       // From the check list: it leaves the list, and its bank's account and the shop's category are learned.
       if (fromCap) resolveCapture(fromCap.id, made);
     }
@@ -482,7 +483,13 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const accountChoices = visibleAccounts.map((a) => ({ key: a.id, label: a.name, sub: f(bal[a.id] ?? 0) }));
 
   // The time it was added goes with its day: now for a new entry, the saved time for an old one.
-  const dateLabel = whenLabel(date, existing ? existing.created : Date.now(), now, !existing);
+  // The entry's time: what was picked, else its saved time, else now.
+  const timeMs = pickedTime ? atTime(date, pickedTime[0], pickedTime[1]) : existing ? existing.created : Date.now();
+  const chooseTime = async () => {
+    const t = new Date(timeMs);
+    const r = await Native?.pickTime?.(t.getHours(), t.getMinutes()).catch(() => null);
+    if (r) setPickedTime([r.hour, r.minute]);
+  };
 
   // ---------------------------------------------------------------- the screen
 
@@ -864,7 +871,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               fitKeys();
             }}>
           <Box>
-            <Item label="Date" value={dateLabel} chevron onPress={() => setSheet('date')} />
+            <DateTimeRow date={date} ms={timeMs} onDate={() => setSheet('date')} onTime={chooseTime} />
             {kind === 'transfer' ? (
               <Item label="From" value={names.account(account)} chevron onPress={() => setSheet('from')} />
             ) : existing?.adjust ? (

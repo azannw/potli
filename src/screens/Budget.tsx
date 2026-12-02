@@ -56,7 +56,7 @@ export default function Budget({ navigation }: Props<'Budget'>) {
       accessibilityLabel={`${label} budget`}
       style={{
         minWidth: 110,
-        textAlign: 'right',
+        textAlign: 'left',
         fontFamily: F.regular,
         fontSize: 16,
         color: C.fg,

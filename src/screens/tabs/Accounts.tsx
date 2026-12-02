@@ -6,7 +6,7 @@ import { Figures, Head, Nav, Row, Screen, T } from '../../ui';
 import { useBook } from '../../book/store';
 import { ACCOUNT_GROUPS } from '../../book/model';
 import { balances, netWorth, nextDue, shortDate } from '../../book/calc';
-import { useFmt } from '../../parts';
+import { useFigureHide, useFmt } from '../../parts';
 import { currentUid, Group, useEntries, useGroups } from '../../data';
 import { balances as groupBalances } from '../../money';
 import { useUidCtx } from '../../uid';
@@ -39,6 +39,7 @@ function GroupLine({ group, onPress, last }: { group: Group; onPress: () => void
 export default function Accounts({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
   const { f, r } = useFmt();
+  const top = useFigureHide();
   const { uid } = useUidCtx();
   const { groups } = useGroups(uid);
   const [showHidden, setShowHidden] = useState(false);
@@ -57,6 +58,7 @@ export default function Accounts({ navigation }: { navigation: NativeStackNaviga
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         {/* One row of three, as Money Manager has it: what you have, what you owe, and the two together. */}
         <Figures
+          {...top}
           items={[
             { label: 'Assets', value: f(nw.assets), color: C.income },
             { label: 'Liabilities', value: f(nw.debts), color: C.expense },

@@ -324,11 +324,6 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         </Box>
         <Box>
           <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />
-          <Item
-            label="Hide amounts"
-            onPress={() => setSettings({ hide: !s.hide })}
-            right={<Switch on={s.hide} onChange={(v) => setSettings({ hide: v })} a11y="Hide amounts" />}
-          />
           <Item label="Text size" value={sizeName} chevron onPress={() => setSheet('text')} />
           <Item label="Groups opens" value={s.groupsList ? 'All groups' : 'Last group'} chevron onPress={() => setSheet('groups')} />
         </Box>
