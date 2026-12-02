@@ -409,7 +409,7 @@ export function MonthBar({
     <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 }}>
       <View style={{ width: side, alignItems: 'flex-start' }}>{left}</View>
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-        <IconBtn icon="chevL" a11y={`Previous ${unit}`} onPress={onPrev} />
+        <IconBtn icon="chevL" a11y={`Previous ${unit}`} onPress={onPrev} color={C.fg2} />
         <Pressable
           onPress={onPick}
           hitSlop={6}
@@ -432,7 +432,7 @@ export function MonthBar({
             </T>
           ) : null}
         </Pressable>
-        <IconBtn icon="chevR" a11y={`Next ${unit}`} onPress={onNext} />
+        <IconBtn icon="chevR" a11y={`Next ${unit}`} onPress={onNext} color={C.fg2} />
       </View>
       <View style={{ width: side, alignItems: 'flex-end' }}>{right}</View>
     </View>

@@ -158,11 +158,12 @@ export default function Activity({
         onPrev={() => shift(-1)}
         onNext={() => shift(1)}
         onPick={() => setPicker(true)}
-        left={<IconBtn icon="search" a11y="Search" onPress={() => navigation.navigate('Search')} />}
+        left={<IconBtn icon="search" a11y="Search" color={C.fg2} onPress={() => navigation.navigate('Search')} />}
         right={
           <IconBtn
             icon={view === 'list' ? 'cal' : 'list'}
             a11y={view === 'list' ? 'Calendar' : 'List'}
+            color={C.fg2}
             onPress={() => {
               setView(view === 'list' ? 'cal' : 'list');
               setPicked(null);

@@ -710,7 +710,7 @@ export function Check({ on, size = 22 }: { on: boolean; size?: number }) {
 }
 
 /** The rounded-square + at the bottom right. */
-export function Fab({ onPress, a11y = 'Add', bottom = 16 }: { onPress: () => void; a11y?: string; bottom?: number }) {
+export function Fab({ onPress, a11y = 'Add', bottom = 20 }: { onPress: () => void; a11y?: string; bottom?: number }) {
   return (
     <Tap onPress={onPress} a11y={a11y} scale={0.9} style={[s.fab, { bottom }]} pressed={{ backgroundColor: '#cfd0d4' }}>
       <Icon name="plus" size={26} color={C.on} stroke={2.2} />

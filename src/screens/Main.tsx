@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C } from '../theme';
+import { C, F } from '../theme';
 import { Icon, IconName, Tap } from '../ui';
 import type { Props, TabKey } from '../nav';
 import ActivityTab from './tabs/Activity';
@@ -86,9 +86,10 @@ export default function Main({ navigation, route }: Props<'Main'>) {
           ) : null,
         )}
       </View>
-      {/* Icons only, like the phone's own dock; each still says its name to TalkBack. */}
+      {/* Each tab has its name under its icon: an icon alone left people guessing. */}
       <View
-        style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}
+        // Clear space under the names, above the phone's own navigation bar or handle.
+        style={[styles.bar, { paddingBottom: insets.bottom + 14 }]}
         accessibilityRole="tablist"
         onLayout={(e) => setBarW(e.nativeEvent.layout.width)}>
         {barW > 0 ? (
@@ -100,8 +101,13 @@ export default function Main({ navigation, route }: Props<'Main'>) {
         {TABS.map((t) => {
           const on = t.key === tab;
           return (
-            <Tap key={t.key} onPress={() => go(t.key)} role="tab" selected={on} a11y={t.label} scale={0.86} style={styles.item}>
-              <Icon name={t.icon} size={23} color={on ? C.fg : C.fg3} stroke={on ? 1.9 : 1.7} />
+            <Tap key={t.key} onPress={() => go(t.key)} role="tab" selected={on} a11y={t.label} scale={0.9} style={styles.item}>
+              <View style={styles.icon}>
+                <Icon name={t.icon} size={22} color={on ? C.fg : C.fg3} stroke={on ? 1.9 : 1.7} />
+              </View>
+              <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {t.label}
+              </Text>
             </Tap>
           );
         })}
@@ -110,8 +116,10 @@ export default function Main({ navigation, route }: Props<'Main'>) {
   );
 }
 
-const PILL_W = 60;
-const BAR_TOP = 9;
+// The open tab's icon sits on a small pill; its name stays under it.
+const PILL_W = 54;
+const PILL_H = 30;
+const BAR_TOP = 10;
 
 const styles = StyleSheet.create({
   bar: {
@@ -121,6 +129,9 @@ const styles = StyleSheet.create({
     backgroundColor: C.bg,
     paddingTop: BAR_TOP,
   },
-  item: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center' },
-  pill: { position: 'absolute', top: BAR_TOP, width: PILL_W, height: 36, borderRadius: 18, backgroundColor: C.s2 },
+  item: { flex: 1, height: 52, alignItems: 'center', justifyContent: 'flex-start', gap: 3 },
+  icon: { height: PILL_H, alignItems: 'center', justifyContent: 'center' },
+  label: { fontFamily: F.regular, fontSize: 11.5, lineHeight: 14, color: C.fg3 },
+  labelOn: { fontFamily: F.medium, color: C.fg },
+  pill: { position: 'absolute', top: BAR_TOP, width: PILL_W, height: PILL_H, borderRadius: PILL_H / 2, backgroundColor: C.s2 },
 });

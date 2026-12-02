@@ -64,16 +64,17 @@ export default function Accounts({ navigation }: { navigation: NativeStackNaviga
             { label: 'Assets', value: f(nw.assets) },
             { label: 'Liabilities', value: f(nw.debts) },
           ]}
-          style={{ paddingBottom: 6 }}
+          style={{ paddingBottom: 18 }}
         />
         {ACCOUNT_GROUPS.map((g) => {
           const list = book.accounts.filter((a) => a.group === g.key && (showHidden || !a.hidden));
           if (!list.length && !book.accounts.some((a) => a.group === g.key && (bal[a.id] ?? 0) !== 0)) return null;
           // Hidden accounts are out of the list but not out of the money.
-          const sum = book.accounts.filter((a) => a.group === g.key).reduce((s, a) => s + (bal[a.id] ?? 0), 0);
+          const inGroup = book.accounts.filter((a) => a.group === g.key);
+          const sum = inGroup.reduce((s, a) => s + (bal[a.id] ?? 0), 0);
           return (
             <View key={g.key}>
-              <Head left={g.name} right={money(sum)} />
+              <Head left={g.name} right={inGroup.length > 1 ? money(sum) : undefined} />
               {list.map((a, i) => (
                 <Row
                   key={a.id}
