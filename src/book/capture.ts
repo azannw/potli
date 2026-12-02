@@ -601,27 +601,35 @@ const LIVE: SeenState[] = ['recorded', 'check', 'added', 'dismissed'];
 const channel = (pkg: string) => (SMS_APPS.includes(pkg) ? 'sms' : pkg);
 const minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 
+// Alerts come late: no signal, a slow SMS, a phone that was off. Up to this long
+// apart, the same payment seen again is the same payment.
+const LAG = 6 * 60 * MIN;
+
 /**
  * Banks send one SMS per payment, and often an app notification for the same
- * one. Same amount and direction is not enough on its own: two Rs 200 payments
- * a minute apart are two payments. So a twin comes from the OTHER channel (or
- * is the very same text), and the reference number or the time decides.
+ * one, sometimes hours late. The same text, the same shop with the same amount,
+ * or the other channel with the same amount, within six hours, is one payment.
+ * Only a time or a reference number printed in both texts tells two real
+ * payments apart (two Rs 500 fills at 22:22 and 23:02).
  */
 export function findTwin(seen: Seen[], c: Capture, r: Read, hash: string): Seen | undefined {
+  const shop = merchantKey(r.merchant);
+  // What both texts print about themselves decides, when they both print it.
+  const told = (s: Seen): boolean | undefined => {
+    if (s.ref && r.ref) return s.ref === r.ref;
+    if (s.time && r.time) return s.date === r.date && Math.abs(minutes(s.time) - minutes(r.time)) <= 2;
+    return undefined;
+  };
   return seen.find((s) => {
     if (!LIVE.includes(s.state) || s.amount !== r.amount || s.kind !== r.kind) return false;
     const gap = Math.abs(s.at - c.at);
-    if (gap > 24 * 60 * MIN) return false;
-    if (s.hash === hash) {
-      if (gap <= 5 * MIN) return true;
-      return !!(s.time && r.time && s.date === r.date && s.time === r.time);
-    }
-    if (channel(s.pkg) === channel(c.pkg)) return false;
+    if (gap > LAG) return false;
+    if (s.hash === hash) return true;
     if (s.source && r.source && s.source !== r.source) return false;
     if (s.last4 && r.last4 && s.last4 !== r.last4) return false;
-    if (s.ref && r.ref) return s.ref === r.ref;
-    if (s.time && r.time) return s.date === r.date && Math.abs(minutes(s.time) - minutes(r.time)) <= 2;
-    return gap <= 10 * MIN;
+    if (shop && merchantKey(s.merchant) === shop) return told(s) ?? true;
+    if (channel(s.pkg) === channel(c.pkg)) return false;
+    return told(s) ?? true;
   });
 }
 

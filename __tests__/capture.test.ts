@@ -216,6 +216,32 @@ describe('the same payment twice', () => {
     expect(recorded).toBe(1);
   });
 
+  test('the same alert again three hours later (a slow SMS, no signal): one entry', () => {
+    const tap = 'com.google.android.apps.walletnfcrel';
+    const { recorded } = run(book(), [cap(tap, 'KFC', 'PKR 1,399 with Bank Alfalah', at(2025, 10, 4, 13, 0)), cap(tap, 'KFC', 'PKR 1,399 with Bank Alfalah', at(2025, 10, 4, 16, 0))]);
+    expect(recorded).toBe(1);
+  });
+
+  test('the same shop and amount from the app, then by SMS five hours later: one entry', () => {
+    const app = 'Rs. 850 paid at FOODPANDA via Bank Alfalah card';
+    const sms = 'PKR 850.00 spent at FOODPANDA from your Bank Alfalah card';
+    const { recorded } = run(book(), [cap('com.base.bankalfalah', 'Bank Alfalah', app, at(2025, 10, 4, 12, 0)), cap(SMS, '8287', sms, at(2025, 10, 4, 17, 0))]);
+    expect(recorded).toBe(1);
+  });
+
+  test('two fills at the same pump with their own times in the text: two entries', () => {
+    const one = 'Your Bank Alfalah card (2222) used for PKR 500.00 on 19/09/2025 at 22:22 at PSO PUMP PK.';
+    const two = 'Your Bank Alfalah card (2222) used for PKR 500.00 on 19/09/2025 at 23:02 at PSO PUMP PK.';
+    const { recorded } = run(book(), [cap(SMS, '8287', one, at(2025, 9, 19, 22, 23)), cap(SMS, '8287', two, at(2025, 9, 19, 23, 3))]);
+    expect(recorded).toBe(2);
+  });
+
+  test('the same alert again after seven hours is a new payment', () => {
+    const tap = 'com.google.android.apps.walletnfcrel';
+    const { recorded } = run(book(), [cap(tap, 'KFC', 'PKR 1,399 with Bank Alfalah', at(2025, 10, 4, 9, 0)), cap(tap, 'KFC', 'PKR 1,399 with Bank Alfalah', at(2025, 10, 4, 16, 0))]);
+    expect(recorded).toBe(2);
+  });
+
   test('different reference numbers are different payments, whatever the time', () => {
     const a = 'PKR 2,000 sent to ALI RAZA from your BAF A/C *1111 on 03-Oct-25 23:35 Tx ID FT1111';
     const b = 'PKR 2,000 sent to ALI RAZA from A/C *1111 on 03-Oct-25 23:35 Tx ID FT2222';
