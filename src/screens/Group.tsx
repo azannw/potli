@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
-import { C } from '../theme';
-import { Big, Button, Empty, Fab, Figures, Head, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
+import { C, F } from '../theme';
+import { Big, Button, Empty, Fab, Figures, Head, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
 import { currentUid, registerDevice, useEntries, useGroup } from '../data';
 import { balances, clock, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
 import { useFmt } from '../parts';
@@ -22,8 +22,24 @@ function Hold({ show, children }: { show: boolean; children: React.ReactNode }) 
   );
 }
 
-/** The time it was added, when it was added on its own day: "5:40 pm · ". */
-const at = (e: Entry) => (e.createdAt && isoDay(new Date(e.createdAt)) === e.date ? `${clock(e.createdAt)} · ` : '');
+/** The time it was added, when it was added on its own day: " · 5:40 pm". */
+const at = (e: Entry) => (e.createdAt && isoDay(new Date(e.createdAt)) === e.date ? ` · ${clock(e.createdAt)}` : '');
+
+/** Two lines on the right of a row: a small word over an amount, in one colour. */
+function Mine({ word, amount, color }: { word: string; amount?: string; color: string }) {
+  return (
+    <View style={{ alignItems: 'flex-end' }}>
+      <T v="sub" lines={1} style={{ color, fontSize: 12 }}>
+        {word}
+      </T>
+      {amount ? (
+        <T lines={1} style={{ color, fontFamily: F.medium }}>
+          {amount}
+        </T>
+      ) : null}
+    </View>
+  );
+}
 
 export default function Group({ navigation, route }: Props<'Group'>) {
   const { gid } = route.params;
@@ -166,6 +182,19 @@ export default function Group({ navigation, route }: Props<'Group'>) {
     />
   );
 
+  // What an expense means for you: blue, what the others owe you back; red, your part of
+  // what someone else paid; grey when you are not in it.
+  const effect = (e: Entry) => {
+    if (e.type !== 'expense') return undefined;
+    if (!me) return r(e.amount);
+    const mine = e.owed[me.id] ?? 0;
+    if (e.paidBy === me.id) {
+      const back = e.amount - mine;
+      return back > 0 ? <Mine word="you get back" amount={r(back)} color={C.income} /> : <Mine word="just you" color={C.fg3} />;
+    }
+    return mine > 0 ? <Mine word="you owe" amount={r(mine)} color={C.expense} /> : <Mine word="not yours" color={C.fg3} />;
+  };
+
   const expensesView = (
     <FlatList
       data={ready ? items : []}
@@ -182,21 +211,30 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       }
       renderItem={({ item }) =>
         item.type === 'head' ? (
-          <Head left={dayLabel(item.date)} right={item.spent ? r(item.spent) : undefined} />
+          // A day band, as in Activity.
+          <Head
+            left={dayLabel(item.date)}
+            right={item.spent ? r(item.spent) : undefined}
+            style={{ backgroundColor: C.s1, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line3 }}
+          />
         ) : item.e.type === 'expense' ? (
           <Row
             title={item.e.title}
-            sub={`${at(item.e)}${name(item.e.paidBy)} paid${me && item.e.owed[me.id] ? ` · your part ${r(item.e.owed[me.id])}` : ''}`}
-            value={r(item.e.amount)}
+            sub={`${name(item.e.paidBy)} paid ${r(item.e.amount)}${at(item.e)}`}
+            value={effect(item.e)}
             onPress={() => open(item.e)}
             last={item.last}
           />
         ) : (
           <Row
+            left={
+              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="xfer" size={16} color={C.fg2} />
+              </View>
+            }
             title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
-            sub={`${at(item.e)}${item.e.note || 'Payment'}`}
-            value={<T style={{ color: C.fg3 }}>{r(item.e.amount)}</T>}
-            muted
+            sub={`${item.e.note || 'Payment'}${at(item.e)}`}
+            value={r(item.e.amount)}
             onPress={() => open(item.e)}
             last={item.last}
           />
