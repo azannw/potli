@@ -66,6 +66,8 @@ export interface NativeApi {
   /** A newer Potli on GitHub ({version, url}), or null. `now` asks GitHub even if it did a moment ago. */
   updateCheck?(now: boolean): Promise<{ version: string; url: string } | null>;
   updateDismiss?(version: string): void;
+  /** The server's "updates" push: show the notice for this tag now. */
+  updateAnnounce?(tag: string): Promise<void>;
   /** Android's clock picker: {hour, minute}, or null when closed. */
   pickTime?(hour: number, minute: number): Promise<{ hour: number; minute: number } | null>;
   setTextSize?(scale: number): void;

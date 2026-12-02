@@ -143,11 +143,13 @@ export const str = (v: Value | undefined): string | undefined =>
 
 // ---------- FCM HTTP v1 ----------
 
+/** To one phone (token) or to every phone on a topic. Without `notification` it is data only. */
 export interface FcmMessage {
-  token: string;
-  notification: { title: string; body: string };
+  token?: string;
+  topic?: string;
+  notification?: { title: string; body: string };
   data: Record<string, string>;
-  android: { priority: 'HIGH' | 'NORMAL'; notification: { channel_id: string; tag: string } };
+  android: { priority: 'HIGH' | 'NORMAL'; ttl?: string; notification?: { channel_id: string; tag: string } };
 }
 
 /** 'sent', or 'gone' when FCM says the registration token is dead (UNREGISTERED / NOT_FOUND). */

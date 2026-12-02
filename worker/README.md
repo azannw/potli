@@ -45,6 +45,12 @@ The push has the title `You owe <sender> Rs <amount>` and the body `<group name>
 | 502 | `upstream` | A Google API failed |
 | 500 | `internal` | Other error, for example a missing secret |
 
+## New versions
+
+Every 2 minutes, and on `POST /release`, the Worker reads the latest release on GitHub. For a version it has not announced yet, it sends one data push to the `updates` topic. Each phone then shows "Potli X is out". The last announced version is in Firestore at `announces/latest`.
+
+`POST /release` takes no body and answers `{"result": "sent" | "same" | "none"}`.
+
 ## Checks
 
 ```

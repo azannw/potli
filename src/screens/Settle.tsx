@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, Share, View } from 'react-native';
-import { Button, Empty, IconBtn, Nav, Row, Screen } from '../ui';
+import { Button, Empty, IconBtn, Nav, Row, Screen, toast } from '../ui';
 import { currentUid, sendReminder, useEntries, useGroup } from '../data';
 import { balances, plain, settleUp } from '../money';
 import { useFmt } from '../parts';
@@ -42,12 +42,11 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
       whatsapp(amount);
       return;
     }
-    setSent((s) => ({ ...s, [from]: 'sending' }));
+    // Answers at once and sends in the background; only a failure says anything more.
+    setSent((s) => ({ ...s, [from]: 'sent' }));
+    toast(`Reminder sent to ${target.name}`);
     const result = await sendReminder(gid, from, amount);
-    if (result === 'sent' || result === 'too-soon') {
-      setSent((s) => ({ ...s, [from]: 'sent' }));
-      return;
-    }
+    if (result === 'sent' || result === 'too-soon') return;
     setSent((s) => {
       const next = { ...s };
       delete next[from];

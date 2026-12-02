@@ -186,7 +186,11 @@ async function call(body, { token, method = 'POST', path = '/remind', rawBody } 
     headers,
     body: method === 'GET' ? undefined : (rawBody ?? JSON.stringify(body)),
   });
-  const res = await worker.fetch(req, env);
+  // Work the worker leaves for after its answer (ctx.waitUntil) is finished before the checks look.
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
+  const res = await worker.fetch(req, env, ctx);
+  await Promise.all(pending);
   return { status: res.status, body: await res.json(), headers: res.headers };
 }
 

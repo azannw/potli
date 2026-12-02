@@ -2,7 +2,7 @@
 // the one-line entry row, the calendar grid, the month picker and the
 // people-rows picker (group expenses and Split).
 import React, { useEffect, useMemo, useState } from 'react';
-import { AppState, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, DeviceEventEmitter, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
 import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap, toast } from './ui';
 import type { InputRef } from './ui';
@@ -590,7 +590,12 @@ export function UpdateBanner() {
     const look = () => Native?.updateCheck?.(false).then(setFound).catch(() => {});
     look();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && look());
-    return () => sub.remove();
+    // The "updates" push while the app is open (listenForUpdates in data.ts).
+    const pushed = DeviceEventEmitter.addListener('potliUpdate', look);
+    return () => {
+      sub.remove();
+      pushed.remove();
+    };
   }, []);
   if (!found) return null;
   const close = () => {

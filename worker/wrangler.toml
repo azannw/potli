@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-11-25"
 workers_dev = true
 
+# A new GitHub release reaches every phone within 2 minutes (src/release.ts).
+[triggers]
+crons = ["*/2 * * * *"]
+
 # Worker logs (console.error lines) in the Cloudflare dashboard. Tokens and keys are never logged.
 [observability]
 enabled = true

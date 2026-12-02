@@ -54,6 +54,20 @@ object Updates {
     return tag.removePrefix("v") to PAGE
   }
 
+  /**
+   * The server's push said `tag` is out: keep it for the banner and show the notice now,
+   * once per version (the same notice a check would show, so never two).
+   */
+  fun announce(ctx: Context, tag: String) {
+    if (!Regex("""^v?\d+(\.\d+){0,3}$""").matches(tag)) return
+    val p = Notifier.prefs(ctx)
+    val known = p.getString("updTag", null)
+    if (known == null || newer(tag, known)) p.edit().putString("updTag", tag).apply()
+    if (newer(tag, mine(ctx)) && p.getString("updNotified", null) != tag && notify(ctx, tag.removePrefix("v"))) {
+      p.edit().putString("updNotified", tag).apply()
+    }
+  }
+
   fun dismiss(ctx: Context, version: String) {
     Notifier.prefs(ctx).edit().putString("updDismissed", "v" + version.removePrefix("v")).apply()
   }

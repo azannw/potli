@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PermissionsAndroid, Platform } from 'react-native';
-import { getMessaging, getToken, onTokenRefresh } from '@react-native-firebase/messaging';
+import { DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { getMessaging, getToken, onMessage, onTokenRefresh, subscribeToTopic } from '@react-native-firebase/messaging';
 import { getAuth, getIdToken, onAuthStateChanged, signInAnonymously } from '@react-native-firebase/auth';
 import {
   getFirestore,
@@ -396,6 +396,23 @@ export function useEntry(gid: string, id?: string): Entry | null {
     );
   }, [gid, id]);
   return entry;
+}
+
+// ---- new versions ----
+
+/**
+ * Every phone is on the "updates" topic: a new release reaches it at once as a data
+ * push. Closed, index.js handles it; open, this does, and tells the banner.
+ */
+export function listenForUpdates(): () => void {
+  const m = getMessaging();
+  subscribeToTopic(m, 'updates').catch(() => {});
+  return onMessage(m, async (msg) => {
+    const tag = msg?.data?.type === 'update' ? msg.data.tag : undefined;
+    if (typeof tag !== 'string') return;
+    await NativeModules.Hisaab?.updateAnnounce?.(tag)?.catch?.(() => {});
+    DeviceEventEmitter.emit('potliUpdate');
+  });
 }
 
 // ---- reminders ----

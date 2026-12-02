@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, View } from 'react-native';
 import { C } from '../theme';
-import { Big, Button, Footer, Icon, Nav, Screen, T } from '../ui';
+import { Big, Button, Footer, Icon, Nav, Screen, T, toast } from '../ui';
 import { currentUid, sendReminder, useEntryState, useGroup } from '../data';
 import { clock, isoDay, plain } from '../money';
 import { shortDate } from '../book/calc';
@@ -56,13 +56,15 @@ export default function Entry({ navigation, route }: Props<'Entry'>) {
   const whatsapp = (amount: number) =>
     Share.share({ message: `${group?.name ?? 'Potli'}: you owe ${me?.name ?? 'me'} Rs ${plain(amount)}` }).catch(() => {});
 
-  // The bell: a push to someone on the app, WhatsApp for anyone else.
+  // The bell: a push to someone on the app, WhatsApp for anyone else. It answers at
+  // once and sends in the background; only a failure says anything more.
   const remind = async (mid: string, amount: number) => {
     const target = members.find((m) => m.id === mid);
     if (!target?.uid) return whatsapp(amount);
-    setSent((s) => ({ ...s, [mid]: 'sending' }));
+    setSent((s) => ({ ...s, [mid]: 'sent' }));
+    toast(`Reminder sent to ${target.name}`);
     const result = await sendReminder(gid, mid, amount);
-    if (result === 'sent' || result === 'too-soon') return setSent((s) => ({ ...s, [mid]: 'sent' }));
+    if (result === 'sent' || result === 'too-soon') return;
     setSent((s) => {
       const next = { ...s };
       delete next[mid];

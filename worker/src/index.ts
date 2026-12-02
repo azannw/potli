@@ -1,9 +1,11 @@
 // hisaab-remind: POST /remind sends one member's phone a "you owe" push through FCM HTTP v1.
-// The only entry point. See README.md for the request/response contract.
+// POST /release, and a check every 2 minutes, tell every phone when a new Potli is out
+// (release.ts). See README.md for the request/response contract.
 
 import { verifyIdToken } from './idtoken.ts';
 import { getDoc, patchDoc, sendPush, str, type Env, type Fields } from './google.ts';
 import { ApiError, UpstreamError, clipName, formatAmount } from './util.ts';
+import { announce } from './release.ts';
 
 const GID_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{9}$/;
 // Member ids are "m0", "m1"... No "_" (it separates the parts of a reminder doc id) and no "/".
@@ -48,7 +50,7 @@ async function readBody(request: Request): Promise<{ gid: string; to: string; am
   return { gid, to, amount };
 }
 
-async function remind(request: Request, env: Env): Promise<void> {
+async function remind(request: Request, env: Env, ctx: ExecutionContext): Promise<void> {
   const uid = await callerUid(request, env);
   const { gid, to, amount } = await readBody(request);
 
@@ -71,9 +73,11 @@ async function remind(request: Request, env: Env): Promise<void> {
   if (targetUid === uid) throw new ApiError(400, 'no-target'); // same person in two slots
   if (!memberUids.includes(targetUid)) throw new ApiError(409, 'not-joined'); // slot points at a non-member
 
-  // Step 5: at most one reminder per sender -> target pair per group every 12 hours.
+  // Steps 5 and 6 read at the same time: the last reminder and the target's phone.
   const reminderDoc = ['reminders', `${gid}_${fromId}_${to}`];
-  const last = await getDoc(env, reminderDoc, ['at']);
+  const [last, device] = await Promise.all([getDoc(env, reminderDoc, ['at']), getDoc(env, ['devices', targetUid], ['token'])]);
+
+  // Step 5: at most one reminder per sender -> target pair per group every 12 hours.
   const lastAt = Date.parse(last?.at?.timestampValue ?? '');
   if (Number.isFinite(lastAt)) {
     const waitMs = lastAt + REMIND_EVERY_MS - Date.now();
@@ -81,7 +85,6 @@ async function remind(request: Request, env: Env): Promise<void> {
   }
 
   // Step 6: the target's phone.
-  const device = await getDoc(env, ['devices', targetUid], ['token']);
   const token = str(device?.token)?.trim();
   if (!token) throw new ApiError(409, 'no-device');
 
@@ -96,20 +99,29 @@ async function remind(request: Request, env: Env): Promise<void> {
   });
   if (result === 'gone') throw new ApiError(410, 'no-device');
 
-  // Step 8: remember it. The push already went out, so a failed write is logged, not returned.
-  try {
-    await patchDoc(env, reminderDoc, { at: { timestampValue: new Date().toISOString() } });
-  } catch (e) {
-    console.error('reminder sent but rate-limit write failed:', e instanceof Error ? e.message : 'unknown');
-  }
+  // Step 8: remember it, after answering. The push already went out, so a failed write is logged.
+  ctx.waitUntil(
+    patchDoc(env, reminderDoc, { at: { timestampValue: new Date().toISOString() } }).catch((e) =>
+      console.error('reminder sent but rate-limit write failed:', e instanceof Error ? e.message : 'unknown'),
+    ),
+  );
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
+    // Announces the latest release, once. No caller can choose what it says: it comes from GitHub.
+    if (request.method === 'POST' && pathname === '/release') {
+      try {
+        return json(200, { result: await announce(env) });
+      } catch (e) {
+        console.error('release announce failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown');
+        return json(502, { error: 'upstream' });
+      }
+    }
     if (request.method !== 'POST' || pathname !== '/remind') return json(404, { error: 'not-found' });
     try {
-      await remind(request, env);
+      await remind(request, env, ctx);
       return json(200, { ok: true });
     } catch (e) {
       if (e instanceof ApiError) return json(e.status, { error: e.code }, e.headers);
@@ -118,5 +130,15 @@ export default {
       if (e instanceof UpstreamError) return json(502, { error: 'upstream' });
       return json(500, { error: 'internal' });
     }
+  },
+
+  // Every 2 minutes: a release published on GitHub reaches the phones without anyone calling /release.
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      announce(env).then(
+        () => undefined,
+        (e) => console.error('scheduled announce failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown'),
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;

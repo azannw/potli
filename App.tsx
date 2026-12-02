@@ -5,7 +5,7 @@ import { createNavigationContainerRef, DarkTheme, NavigationContainer, StackActi
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedApp } from '@react-native-firebase/messaging';
 import { C, F } from './src/theme';
-import { myGroups, useUid } from './src/data';
+import { listenForUpdates, myGroups, useUid } from './src/data';
 import { UidContext } from './src/uid';
 import { Button, Logo, T, toast, ToastHost } from './src/ui';
 import {
@@ -234,7 +234,11 @@ export default function App() {
     });
     // A notification read while the app is open comes in at once.
     const sub = DeviceEventEmitter.addListener('potliCapture', readCaptures);
-    return () => sub.remove();
+    const offUpdates = listenForUpdates();
+    return () => {
+      sub.remove();
+      offUpdates();
+    };
   }, []);
 
   // Back in the app: catch up repeating entries, refresh the notification, lock again if away long.

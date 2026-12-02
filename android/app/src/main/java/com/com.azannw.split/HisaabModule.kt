@@ -129,6 +129,13 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   @ReactMethod
   fun updateDismiss(version: String) = Updates.dismiss(ctx, version)
 
+  /** From the "updates" push: show the notice for `tag` now. */
+  @ReactMethod
+  fun updateAnnounce(tag: String, promise: Promise) {
+    Updates.announce(ctx, tag)
+    promise.resolve(null)
+  }
+
   /** Android's clock picker, in the app's dark dialog style. Resolves {hour, minute}, or null if closed. */
   @ReactMethod
   fun pickTime(hour: Int, minute: Int, promise: Promise) {
