@@ -27,6 +27,25 @@ import kotlin.math.abs
  */
 class MoneyListener : NotificationListenerService() {
 
+  /**
+   * Connected (turned on, Potli updated, the phone restarted): read what is still in
+   * the shade from the last six hours, so a payment that came while Potli was not
+   * listening is not lost. One already read is skipped here and in the app.
+   */
+  override fun onListenerConnected() {
+    try {
+      val now = System.currentTimeMillis()
+      activeNotifications?.filter { now - it.postTime < SIX_HOURS }?.forEach { sbn ->
+        try {
+          handle(sbn)
+        } catch (_: Throwable) {
+        }
+      }
+    } catch (_: Throwable) {
+      // No access to the shade yet: the next posts still come through.
+    }
+  }
+
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     try {
       handle(sbn)
@@ -104,6 +123,8 @@ class MoneyListener : NotificationListenerService() {
       "com.mcb.mcblive", "com.ofss.digx.mobile.android.allied", "com.finja.abl.wallet", "com.avanza.ambitwizfbl",
       "com.wallet.bankislami", "com.JSBL.bank", "com.wallet.zindigi", "pk.com.telenor.phoenix",
       "com.techlogix.mobilinkcustomer", "com.sadapay.app", "com.nayapay.app",
+      // Google Wallet after a tap: "KFC" over "PKR 1,399 with Meezan Bank", no money word in it.
+      "com.google.android.apps.walletnfcrel",
     )
 
     private val AMOUNT = Regex("""(?i)(?<![a-z])(pkr|rs\.?|rupees?|usd|\$|₨)\s*[0-9]|[0-9]\s*(pkr|rs)\b""")

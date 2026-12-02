@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.provider.Settings
 import androidx.biometric.BiometricManager
@@ -23,6 +24,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import java.io.File
 import java.io.FileOutputStream
@@ -42,23 +44,37 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   private val io = Executors.newSingleThreadExecutor()
   private var pendingSave: Pair<Promise, (Uri) -> Unit>? = null
   private var pendingOpen: Promise? = null
+  private var pendingMm: Promise? = null
+  private var pendingPhoto: Promise? = null
+
+  // Tells the PC Manager screen that the session changed. Declared before init, which hands it to PcHub.
+  private val pcListener: () -> Unit = {
+    try {
+      ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("pcState", PcHub.state())
+    } catch (_: Throwable) {}
+  }
 
   init {
     ctx.addActivityEventListener(this)
     MoneyListener.live = ctx
+    PcHub.listener = pcListener
   }
 
   override fun invalidate() {
     if (MoneyListener.live === ctx) MoneyListener.live = null
-    stopPc()
+    // The app's JavaScript is going away: nothing could answer the computer.
+    if (PcHub.listener === pcListener) {
+      PcHub.listener = null
+      PcHub.stop("closed")
+    }
     super.invalidate()
   }
 
   // ------------------------------------------------------------ PC Manager
+  // PcHub (PcService.kt) owns the session so it runs with Potli closed; this
+  // module only starts, stops and asks, and passes the app's answers back.
 
-  private var pc: PcServer? = null
-
-  /** Starts the server on the first free port from 8890: { ip, port, code }, or rejects with "wifi". */
+  /** Turns PC Manager on (or answers with the session already on): { on, ip, port, code }, or rejects with "wifi". */
   @ReactMethod
   fun pcStart(promise: Promise) {
     val ip = PcServer.wifiAddress(ctx)
@@ -66,49 +82,86 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
       promise.reject("wifi", "Not on Wi-Fi")
       return
     }
-    stopPc()
-    for (port in 8890..8899) {
-      try {
-        val s = PcServer(ctx, port)
-        s.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, true)
-        pc = s
-        keepScreenOn(true)
-        val m = Arguments.createMap()
-        m.putString("ip", ip)
-        m.putInt("port", port)
-        m.putString("code", s.code)
-        promise.resolve(m)
-        return
-      } catch (_: Exception) {
-        // port in use: the next one
-      }
+    try {
+      PcHub.start(ctx, ip)
+      promise.resolve(PcHub.state())
+    } catch (e: Exception) {
+      promise.reject("other", e.message ?: "PC Manager did not start")
     }
-    promise.reject("port", "No free port")
   }
 
   @ReactMethod
-  fun pcStop() = stopPc()
+  fun pcStop() = PcHub.stop(null)
+
+  override fun getConstants(): MutableMap<String, Any> {
+    val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    @Suppress("DEPRECATION")
+    val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+    return mutableMapOf("version" to (info.versionName ?: ""), "build" to build)
+  }
+
+  /** A photo for an entry: "camera" takes one, "gallery" picks one. Resolves its saved path, or null. */
+  @ReactMethod
+  fun pickPhoto(from: String, promise: Promise) {
+    val act = ctx.currentActivity
+    if (act == null || pendingPhoto != null) {
+      promise.resolve(null)
+      return
+    }
+    val intent = if (from == "camera") {
+      val shot = File(File(ctx.cacheDir, "shots").apply { mkdirs() }, "shot.jpg")
+      shot.delete()
+      val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.photos", shot)
+      Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+        .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } else if (Build.VERSION.SDK_INT >= 33) {
+      Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+    } else {
+      Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+    }
+    pendingPhoto = promise
+    try {
+      act.startActivityForResult(intent, if (from == "camera") REQ_CAMERA else REQ_PHOTO)
+    } catch (e: Exception) {
+      pendingPhoto = null
+      promise.reject("open", e)
+    }
+  }
+
+  @ReactMethod
+  fun deletePhoto(path: String) {
+    io.execute { Photos.delete(ctx, path) }
+  }
+
+  /** Potli's own text size: 0.9, 1 or 1.1. */
+  @ReactMethod
+  fun textSize(promise: Promise) = promise.resolve(TextSize.get(ctx).toDouble())
+
+  /** Saves a new text size and opens Potli again, since text is sized when it starts. */
+  @ReactMethod
+  fun setTextSize(scale: Double) {
+    TextSize.save(ctx, scale.toFloat())
+    val act = ctx.currentActivity ?: return
+    UiThreadUtil.runOnUiThread { RestartActivity.now(act) }
+  }
+
+  @ReactMethod
+  fun pcStatus(promise: Promise) = promise.resolve(PcHub.state())
 
   /** The app's answer to one request from the computer. */
   @ReactMethod
   fun pcReply(id: Int, status: Int, body: String) {
-    pc?.reply(id, status, body)
+    PcHub.server?.reply(id, status, body)
   }
 
-  private fun stopPc() {
-    pc?.stop()
-    pc = null
-    keepScreenOn(false)
+  /** A light tick under the finger, like the keyboard's. Follows the phone's touch feedback setting. */
+  @ReactMethod
+  fun tick() {
+    val view = ctx.currentActivity?.window?.decorView ?: return
+    UiThreadUtil.runOnUiThread { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
   }
 
-  // The computer can only talk to Potli while the phone is awake with this screen open.
-  private fun keepScreenOn(on: Boolean) {
-    val act = ctx.currentActivity ?: return
-    UiThreadUtil.runOnUiThread {
-      if (on) act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      else act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-  }
 
   override fun getName() = "Hisaab"
 
@@ -216,6 +269,26 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  /** Import from Money Manager: picks its backup (.mmbak) and reads it as JSON; null when nothing was picked. */
+  @ReactMethod
+  fun openMmBackup(promise: Promise) {
+    val act = ctx.currentActivity
+    if (act == null || pendingMm != null) {
+      promise.resolve(null)
+      return
+    }
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("*/*")
+    pendingMm = promise
+    try {
+      act.startActivityForResult(intent, REQ_MM)
+    } catch (e: Exception) {
+      pendingMm = null
+      promise.reject("open", e)
+    }
+  }
+
   override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
     val uri = data?.data
     when (requestCode) {
@@ -232,6 +305,59 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
             promise.resolve(true)
           } catch (e: Exception) {
             promise.reject("save-as", e)
+          }
+        }
+      }
+      REQ_PHOTO, REQ_CAMERA -> {
+        val promise = pendingPhoto ?: return
+        pendingPhoto = null
+        val source = if (requestCode == REQ_CAMERA) Uri.fromFile(File(File(ctx.cacheDir, "shots"), "shot.jpg")) else uri
+        if (resultCode != Activity.RESULT_OK || source == null) {
+          promise.resolve(null)
+          return
+        }
+        io.execute {
+          try {
+            promise.resolve(Photos.save(ctx, source))
+          } catch (e: Exception) {
+            promise.reject("photo", e)
+          } finally {
+            if (requestCode == REQ_CAMERA) File(File(ctx.cacheDir, "shots"), "shot.jpg").delete()
+          }
+        }
+      }
+      REQ_MM -> {
+        val promise = pendingMm ?: return
+        pendingMm = null
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+          promise.resolve(null)
+          return
+        }
+        io.execute {
+          // SQLite reads a file, not a stream: a copy in the cache, deleted after.
+          val copy = File(ctx.cacheDir, "mm-import.db")
+          try {
+            ctx.contentResolver.openInputStream(uri)!!.use { input ->
+              copy.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                  val n = input.read(buf)
+                  if (n < 0) break
+                  total += n
+                  if (total > MAX_MM) throw IllegalArgumentException("not-mm")
+                  out.write(buf, 0, n)
+                }
+              }
+            }
+            promise.resolve(MmBackup.read(copy))
+          } catch (e: IllegalArgumentException) {
+            promise.reject("not-mm", e)
+          } catch (e: Exception) {
+            promise.reject("open", e)
+          } finally {
+            copy.delete()
+            File(copy.path + "-journal").delete()
           }
         }
       }
@@ -445,6 +571,10 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     private const val REQ_SAVE = 7101
     private const val REQ_OPEN = 7102
     private const val MAX_OPEN = 30 * 1024 * 1024
+    private const val REQ_MM = 7103
+    private const val REQ_PHOTO = 7104
+    private const val REQ_CAMERA = 7105
+    private const val MAX_MM = 200L * 1024 * 1024
     private const val AUTH = BiometricManager.Authenticators.BIOMETRIC_WEAK or
       BiometricManager.Authenticators.DEVICE_CREDENTIAL
   }

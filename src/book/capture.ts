@@ -26,7 +26,7 @@ export interface Capture {
   lng?: number;
 }
 
-export type Why = 'account' | 'unsure' | 'source' | 'maybeAdded' | 'currency' | 'reversal';
+export type Why = 'account' | 'unsure' | 'source' | 'maybeAdded' | 'currency' | 'reversal' | 'transfer';
 
 export const WHY_LABEL: Record<Why, string> = {
   account: 'Pick the account',
@@ -35,6 +35,7 @@ export const WHY_LABEL: Record<Why, string> = {
   maybeAdded: 'Maybe added already',
   currency: 'Not in rupees',
   reversal: 'Reversal',
+  transfer: 'Between your accounts?',
 };
 
 /** What a notification says. */
@@ -59,6 +60,8 @@ export interface Read {
   soft?: boolean;
   /** Set when it is not money moving: why. */
   ignore?: string;
+  /** Another bank or wallet of yours on the other side ("to your NayaPay wallet"): a transfer, not spending or income. */
+  other?: string;
 }
 
 export type SeenState = 'recorded' | 'check' | 'added' | 'dismissed' | 'duplicate' | 'ignored';
@@ -95,37 +98,40 @@ export interface Source {
 }
 
 export const SOURCES: Source[] = [
-  { id: 'hbl', name: 'HBL', pkgs: ['com.hbl.android.hblmobilebanking'], senders: ['HBL', 'HBLE', '4250'], words: ['hbl', 'habib bank'] },
+  { id: 'hbl', name: 'HBL', pkgs: ['com.hbl.android.hblmobilebanking'], senders: ['HBL', 'HBLE', '4250', '42501', '14250'], words: ['hbl', 'habib bank'] },
   {
     id: 'alfalah',
     name: 'Bank Alfalah',
     pkgs: ['com.base.bankalfalah'],
-    senders: ['8287', 'ALFB', 'ALFALAH', 'BANK ALFALAH', '021111225111'],
+    senders: ['8287', 'ALFB', 'ALF', 'ALFAHAB', 'ALFALAH', 'BANK ALFALAH', '021111225111'],
     words: ['alfalah', 'baf', 'bafl'],
   },
-  { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK'], words: ['meezan'] },
+  { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK', '8079'], words: ['meezan'] },
   { id: 'ubl', name: 'UBL', pkgs: ['app.com.brd'], senders: ['UBL'], words: ['ubl'] },
   { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB'], words: ['mcb'] },
   {
     id: 'allied',
     name: 'Allied Bank',
     pkgs: ['com.ofss.digx.mobile.android.allied', 'com.finja.abl.wallet'],
-    senders: ['ABL', 'ALLIED', 'ALLIED BANK'],
+    senders: ['ABL', 'ALLIED', 'ALLIED BANK', '9080'],
     words: ['allied', 'abl'],
   },
   { id: 'faysal', name: 'Faysal Bank', pkgs: ['com.avanza.ambitwizfbl'], senders: ['FAYSAL', 'FAYSAL BANK', 'FBL'], words: ['faysal'] },
   { id: 'bankislami', name: 'BankIslami', pkgs: ['com.wallet.bankislami'], senders: ['BANKISLAMI', 'BIPL'], words: ['bankislami', 'bank islami'] },
-  { id: 'js', name: 'JS Bank', pkgs: ['com.JSBL.bank', 'com.wallet.zindigi'], senders: ['JSBL', 'JS BANK', 'ZINDIGI'], words: ['js bank', 'jsbl', 'zindigi'] },
-  { id: 'easypaisa', name: 'Easypaisa', pkgs: ['pk.com.telenor.phoenix'], senders: ['EASYPAISA', '3737'], words: ['easypaisa', 'easy paisa'] },
+  { id: 'js', name: 'JS Bank', pkgs: ['com.JSBL.bank', 'com.wallet.zindigi'], senders: ['JSBL', 'JS BANK', 'JSBANK', '8583', 'ZINDIGI'], words: ['js bank', 'jsbl', 'zindigi'] },
+  { id: 'easypaisa', name: 'Easypaisa', pkgs: ['pk.com.telenor.phoenix'], senders: ['EASYPAISA', 'EP', 'EPSA', '3737'], words: ['easypaisa', 'easy paisa'] },
   { id: 'jazzcash', name: 'JazzCash', pkgs: ['com.techlogix.mobilinkcustomer'], senders: ['JAZZCASH'], words: ['jazzcash', 'jazz cash'] },
   { id: 'sadapay', name: 'SadaPay', pkgs: ['com.sadapay.app'], senders: ['SADAPAY'], words: ['sadapay', 'sada pay'] },
-  { id: 'nayapay', name: 'NayaPay', pkgs: ['com.nayapay.app'], senders: ['NAYAPAY'], words: ['nayapay', 'naya pay'] },
+  { id: 'nayapay', name: 'NayaPay', pkgs: ['com.nayapay.app'], senders: ['NAYAPAY', 'NYP'], words: ['nayapay', 'naya pay'] },
 ];
 
 /**
  * Text messages: "sms" when read from the SMS itself (SmsReceiver.kt), or the SMS
  * app's notification. Either way the title is the sender.
  */
+/** Tap-to-pay wallets: the title is the shop, the text the amount and the card ("PKR 1,399 with Meezan Bank"). */
+const TAP_PAY = ['com.google.android.apps.walletnfcrel'];
+
 export const SMS_APPS = [
   'sms',
   'com.samsung.android.messaging',
@@ -181,7 +187,7 @@ function wordRe(phrase: string): RegExp {
 
 export const hasWord = (lower: string, phrase: string) => wordRe(phrase).test(lower);
 
-const clean = (s: string) => s.replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+const clean = (s: string) => s.replace(/ /g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
 
 /** A short stable hash of the text, for "the same message twice". */
 export function textHash(text: string): string {
@@ -222,6 +228,7 @@ const IGNORE = [
   'survey',
   'birthday',
   'pre-approved',
+  'limit upgraded',
 ];
 
 // Offers and prizes. Real alerts sometimes end with "see our offers", so these
@@ -245,13 +252,20 @@ const SOFT = [
   't&c',
   'terms and conditions',
   'unsub',
+  'promo code',
+  'hurry',
 ];
 
 // A payment that did not happen.
 const FAILED = ['failed', 'declined', 'unsuccessful', 'could not be', "couldn't be", 'insufficient', 'rejected', 'not processed'];
 
 const MARKETING = [/\d+\s*%\s*(?:cash\s*back|off|discount)/, /\b(?:up\s*to|upto)\s+(?:rs\.?|pkr)\s*[\d,]+/];
-const REQUEST = [/\b(?:challan|psid)\b.{0,100}\b(?:generated|created|issued)\b/];
+const REQUEST = [
+  /\b(?:challan|psid)\b.{0,100}\b(?:generated|created|issued)\b/,
+  // "Ali requested Rs 500 from you": asked for, not paid. ("Ali paid your request" is money in.)
+  /\brequested\b.{0,40}\bfrom you\b/,
+  /\bsent you a (?:money |payment )?request\b/,
+];
 
 // ---------------------------------------------------------------- amount
 
@@ -313,6 +327,11 @@ const OUT = [
   'pos',
   'spent',
   'you paid',
+  "you've paid",
+  "you've sent",
+  'paid at',
+  'payment at',
+  'transferred from your',
   'bill paid',
   'bill payment',
   'deducted',
@@ -324,7 +343,21 @@ const IN = [
   'credited',
   'received from',
   'you received',
+  "you've received",
+  'sent you',
+  'paid you',
+  'paid your request',
+  'added to your',
+  'loaded to your',
+  'loaded into your',
+  // A wallet topped up is money into it ("topped up" alone is a mobile load, money out).
+  'wallet topped up',
+  'wallet has been topped up',
+  'wallet is topped up',
   'you have received',
+  'money received',
+  'salary credited',
+  'referral reward',
   'received rs',
   'received pkr',
   'deposited',
@@ -359,18 +392,38 @@ function direction(lower: string): 'expense' | 'income' | undefined {
 
 // ---------------------------------------------------------------- who, which account, which time
 
+// Where a name ends: a word that starts the next part of the message, a long
+// number, punctuation (a dot only before a space: "DARAZ.PK" is one name), or the end.
+const END = String.raw`(?=\s+(?:(?:raast|iban|consumer|from|in|on|via|ref|tx|trx|txn|tid|with|account|a\/c|at|using|card|ending|for|is|was|has|successful|successfully|avl|available)\b|\d{5,})|\s*[,;:!(]|\.(?:\s|$)|\s*$)`;
+const NAME = String.raw`(?!(?:your|you|the|our|any)\b)([A-Za-z][A-Za-z0-9 &/.'*-]{1,40}?)`;
+const AMT = String.raw`(?:(?:rs\.?|pkr)\s*[\d,]+(?:\.\d{1,2})?)`;
+
 const MERCHANT: RegExp[] = [
   // Card alert: "... on 04/10/2025 at 19:00 at SHOP NAME TOWN PK. Avl Limit ..."
   /\bat\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s+at\s+(.{2,60}?)(?=\.\s|\.?$|\s+(?:avl|available|bal)\b)/i,
   /\bspent\s+.{1,30}?\s+at\s+(.{2,60}?)(?=\s*\(\d{4,}\)|\s+with\b|\s+on\b|\.\s|\.?$)/i,
-  /\b(?:sent to|paid to|transferred to|transfer to|payment to|received from|towards)\s+(?!your\b)([A-Za-z][A-Za-z0-9 &/.'*-]{1,40}?)(?=\s+(?:raast|iban|consumer|from|in your|on\s+\d|via|ref|tx|trx|txn|tid|with|account|a\/c|at)\b|\s*[.,;(]|\s*$)/i,
+  // "sent to ALI KHAN", "received from SARA", "transfer to ALI KHAN on 02-DEC-26"
+  new RegExp(String.raw`\b(?:sent to|paid to|transferred to|transfer to|payment to|received from|towards)\s+${NAME}${END}`, 'i'),
   // "... to 03211234567 (ALI KHAN) ..."
   /\d{7,}\s*\(\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*\)/,
+  // "Ali Khan sent you Rs 800", "Ali Khan paid your request of Rs 500"
+  /(?:^|[.!]\s+)([A-Za-z][A-Za-z '&-]{1,40}?)\s+(?:has\s+)?(?:sent you|paid you|paid your request)\b/i,
+  // "You sent Rs. 1,500 to Ali Khan", "payment of PKR 2,000 to SARA KHAN", "IBFT to ALI KHAN"
+  new RegExp(String.raw`\b(?:sent|paid|transferred|transfer|payment|ibft)\b.{0,40}?\bto\s+${NAME}${END}`, 'i'),
+  // "You received Rs. 2,000 from Sara", "credited ... via IBFT from MUHAMMAD AHMED"
+  new RegExp(String.raw`\b(?:received|credited|deposited|added)\b.{0,60}?\bfrom\s+${NAME}${END}`, 'i'),
+  // "bill payment of Rs. 3,200 for K-Electric"
+  new RegExp(String.raw`\bpayment\s+of\s+${AMT}\s+for\s+${NAME}${END}`, 'i'),
+  // "paid at FOODPANDA via card", "Purchase of PKR 2,345 at IMTIAZ SUPER MARKET from Debit Card"
+  new RegExp(String.raw`\bat\s+${NAME}${END}`, 'i'),
 ];
-const NOT_A_NAME = /^(?:your|you|the|account|a\/c|card|bank|wallet|rs|pkr)\b/i;
+const NOT_A_NAME = /^(?:your|you|the|our|any|account|a\/c|card|bank|wallet|rs|pkr)\b/i;
 
 // Short names that stay in capitals when a shop's name is tidied.
-const ACRONYMS = new Set(['KFC', 'PSO', 'HBL', 'UBL', 'MCB', 'ABL', 'ATM', 'POS', 'PTCL', 'DHA', 'PK', 'PIA', 'LHR', 'KHI', 'ISB', 'USA', 'UK', 'BAF', 'TMB', 'IBFT', 'CA', 'SG', 'US']);
+const ACRONYMS = new Set([
+  'KFC', 'PSO', 'HBL', 'UBL', 'MCB', 'ABL', 'ATM', 'POS', 'PTCL', 'DHA', 'PK', 'PIA', 'LHR', 'KHI', 'ISB', 'USA', 'UK', 'BAF', 'TMB', 'IBFT', 'CA', 'SG', 'US',
+  'IESCO', 'LESCO', 'PESCO', 'FESCO', 'MEPCO', 'GEPCO', 'HESCO', 'QESCO', 'SEPCO', 'TESCO', 'SNGPL', 'SSGC', 'KE', 'WAPDA', 'NADRA', 'FBR', 'PTA', 'NUST', 'LUMS',
+]);
 
 /** "IMTIAZ SUPER MARKET" -> "Imtiaz Super Market"; KFC stays KFC. Mixed case is left as it is. */
 function titleCase(s: string): string {
@@ -509,6 +562,27 @@ export function readCapture(c: Capture): Read {
   if (soft && (!out.kind || !src)) return { ...out, ignore: soft };
   if (soft) out.soft = true;
   out.merchant = findMerchant(text);
+  // A tap with the phone is a purchase (a refund says so), at the shop in the title,
+  // on a card that names its bank.
+  if (TAP_PAY.includes(c.pkg)) {
+    if (!out.kind) out.kind = 'expense';
+    if (title) out.merchant = title;
+    if (src) out.sure = true;
+  }
+  // Money between your own accounts: "to your NayaPay wallet", "from your HBL account", or a
+  // wallet loaded "from Meezan Bank" (the other side is a bank, not a person or a shop).
+  // It is a transfer, not spending or income, so a person picks.
+  const who = (out.merchant ?? '').toLowerCase();
+  const other = SOURCES.find(
+    (s) =>
+      s.id !== src?.id &&
+      s.words.some(
+        (w) =>
+          new RegExp(`\\b(?:to|from|into)\\s+your\\s+(?:own\\s+)?${escape(w)}\\b`).test(lower) ||
+          (who !== '' && !/\batm\b/.test(who) && hasWord(who, w)),
+      ),
+  );
+  if (other) out.other = other.id;
   out.last4 = findLast4(text);
   out.ref = findRef(text);
 
@@ -605,14 +679,49 @@ const CAT_WORDS: Array<[string, string[]]> = [
   ['Education', ['university', 'school', 'college', 'tuition', 'udemy', 'coursera', 'academy']],
 ];
 
+/**
+ * Your own past entries at the same place: the category they are in and the
+ * note you gave them, the most used first. "KFC MALL ROAD LAHORE PK" finds the
+ * entries you wrote as "Kfc" and filed under Food, so a new alert from there
+ * comes in the same way. The first telling word of the shop's name must be in
+ * the note ("kfc", "imtiaz", "cheezious"); a person's name works the same way.
+ */
+export function fromHistory(book: Pick<Book, 'txns' | 'cats'>, r: Pick<Read, 'merchant' | 'kind'>): { cat?: string; note?: string } | undefined {
+  const key = merchantKey(r.merchant);
+  if (!key || !r.kind) return undefined;
+  const head = key.split(' ')[0];
+  const live = new Set(book.cats.filter((c) => c.kind === r.kind && !c.hidden).map((c) => c.id));
+  const cats = new Map<string, { n: number; last: number }>();
+  const notes = new Map<string, { n: number; last: number }>();
+  const vote = (m: Map<string, { n: number; last: number }>, k: string, at: number) => {
+    const v = m.get(k);
+    m.set(k, { n: (v?.n ?? 0) + 1, last: Math.max(v?.last ?? 0, at) });
+  };
+  for (const t of book.txns) {
+    if (t.kind !== r.kind || !t.note) continue;
+    const words = merchantKey(t.note)?.split(' ');
+    if (!words?.includes(head)) continue;
+    if (t.cat && live.has(t.cat)) vote(cats, t.cat, t.created);
+    vote(notes, t.note.trim(), t.created);
+  }
+  const best = (m: Map<string, { n: number; last: number }>) =>
+    [...m.entries()].sort((a, b) => b[1].n - a[1].n || b[1].last - a[1].last)[0]?.[0];
+  const cat = best(cats);
+  const note = best(notes);
+  return cat || note ? { cat, note } : undefined;
+}
+
 export function guessCat(book: Book, r: Read): string | undefined {
   const kind = r.kind;
   if (!kind) return undefined;
   const cats = book.cats.filter((c) => c.kind === kind && !c.hidden);
   const byName = (name: string) => cats.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id;
   const key = merchantKey(r.merchant);
+  // What you set by hand for this shop first, then what you did there before, then its name.
   const learned = key ? book.settings.merchantCats?.[key] : undefined;
   if (learned && cats.some((c) => c.id === learned)) return learned;
+  const past = fromHistory(book, r)?.cat;
+  if (past) return past;
   const lower = (r.merchant ?? '').toLowerCase();
   if (kind === 'expense') {
     for (const [name, words] of CAT_WORDS) if (words.some((w) => hasWord(lower, w))) return byName(name) ?? byName('Other');
@@ -654,6 +763,7 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   const check = (why: Why): Outcome => ({ seen: { ...keep, state: 'check', why } });
   // No direction: worth a look from a bank, noise from anyone else.
   if (!r.kind) return r.source ? check('unsure') : { seen: { ...base, state: 'ignored' } };
+  if (r.other) return check('transfer');
   if (r.currency !== 'PKR') return check('currency');
   if (r.reversal) return check('reversal');
   if (r.soft) return check('unsure');
@@ -665,6 +775,8 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   if (handMade) return check('maybeAdded');
   const account = resolveAccount(book, r);
   if (!account) return check('account');
+  // "Add them by themselves" is off: even a sure one waits in the list, ready to add with a tap.
+  if (book.settings.captureManual) return { seen: { ...keep, state: 'check' } };
 
   const txn: Txn = {
     id: newTxnId,
@@ -673,7 +785,8 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
     date: r.date!,
     account,
     cat: guessCat(book, r),
-    note: r.merchant ?? '',
+    // The note you used for this place before ("Kfc"), else the name in the alert.
+    note: fromHistory(book, r)?.note ?? r.merchant ?? '',
     created: now,
     auto: c.id,
     fresh: true,
@@ -722,6 +835,7 @@ export function cleanSeen(raw: unknown): Seen[] {
     if (okAmount(x.amount)) row.amount = x.amount;
     if (typeof x.currency === 'string') row.currency = x.currency.slice(0, 4);
     if (okId(x.source)) row.source = x.source;
+    if (okId(x.other)) row.other = x.other;
     if (x.sure === true) row.sure = true;
     if (typeof x.merchant === 'string') row.merchant = s(x.merchant, 40);
     if (typeof x.last4 === 'string' && /^\d{4}$/.test(x.last4)) row.last4 = x.last4;
@@ -792,7 +906,9 @@ export function applyCaptures(book: Book, list: Capture[], now: number, newId: (
 /** What an entry made from a notification teaches: its bank's account, and the shop's category. */
 export function learnFrom(settings: Settings, seen: Seen, t: Txn): Settings {
   const out = { ...settings };
-  if (seen.source && t.account) out.captureAccounts = { ...settings.captureAccounts, [seen.source]: t.account };
+  // From a transfer, this alert's own side: the To account when the money came in.
+  const mine = t.kind === 'transfer' && seen.kind === 'income' ? t.to : t.account;
+  if (seen.source && mine) out.captureAccounts = { ...settings.captureAccounts, [seen.source]: mine };
   const key = merchantKey(seen.merchant);
   if (key && t.cat && t.kind !== 'transfer') out.merchantCats = { ...settings.merchantCats, [key]: t.cat };
   return out;

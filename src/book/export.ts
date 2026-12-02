@@ -24,7 +24,7 @@ function cell(ref: string, v: string | number, style?: number): string {
 export function buildXlsx(book: Book): Record<string, string> {
   const cats = new Map(book.cats.map((c) => [c.id, c.name]));
   const accounts = new Map(book.accounts.map((a) => [a.id, a.name]));
-  const head = ['Date', 'Type', 'Category', 'Account', 'To account', 'Note', 'Amount', 'Your share', 'Group', 'Place'];
+  const head = ['Date', 'Type', 'Category', 'Account', 'To account', 'Note', 'Amount', 'Your share', 'Group', 'Place', 'Description'];
   const rows: string[] = [];
   rows.push(`<row r="1">${head.map((h, i) => cell(`${col(i)}1`, h, 1)).join('')}</row>`);
   sortTxns(book.txns).forEach((t, n) => {
@@ -52,6 +52,8 @@ export function buildXlsx(book: Book): Record<string, string> {
       t.split ? statAmount(t) / 100 : '',
       t.split?.group ?? '',
       t.place ? t.place.name ?? `${t.place.lat}, ${t.place.lng}` : '',
+      // Last, so every older column keeps its letter.
+      t.desc ?? '',
     ];
     rows.push(
       `<row r="${r}">${values

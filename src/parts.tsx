@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
-import { Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs } from './ui';
+import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap } from './ui';
 import { useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
@@ -20,7 +20,7 @@ import {
   today,
   weekday,
 } from './book/calc';
-import { plain, typingAmount, parseRupees } from './money';
+import { plain, rsx, typingAmount, parseRupees } from './money';
 
 // ---------------------------------------------------------------- money text
 
@@ -33,8 +33,10 @@ export function useFmt() {
   return useMemo(() => {
     // A minus stays a minus: a card's debt must never read like money you have.
     const f = (paisa: number) => (hide ? HIDDEN : paisa < 0 ? `${MINUS}${plain(paisa)}` : plain(paisa));
+    // Rows show money as Money Manager does ("Rs. 2,500.00"); the figures at the top do not.
+    const r = (paisa: number) => (hide ? HIDDEN : rsx(paisa));
     const signed = (paisa: number) => (hide ? HIDDEN : paisa > 0 ? `+${plain(paisa)}` : paisa < 0 ? `${MINUS}${plain(paisa)}` : '0');
-    return { f, signed, hide };
+    return { f, r, signed, hide };
   }, [hide]);
 }
 
@@ -81,13 +83,21 @@ export function txnSub(t: Txn, n: Names, opts: { date?: boolean; account?: boole
   return bits.join(' · ');
 }
 
-/** One entry: title and details on the left, the amount on the right. */
+/**
+ * One entry in three columns, as Money Manager lays them out: what it was for
+ * (the category) on the left, the note with the account under it in the middle,
+ * the amount on the right in its colour. A transfer reads "Transfer" and
+ * "Meezan → Nayapay", in white. `flat` sets it on the day block's ground with no
+ * line under it: a day's entries are not split by lines, as in Money Manager.
+ */
 export function TxnRow({
   t,
   onPress,
   date,
   accountView,
   last,
+  flat,
+  showCat = true,
 }: {
   t: Txn;
   onPress: () => void;
@@ -95,70 +105,110 @@ export function TxnRow({
   /** In an account's own list: show how it moved that account. */
   accountView?: string;
   last?: boolean;
+  flat?: boolean;
+  /** Off on a category's own page, where every row has the same one. */
+  showCat?: boolean;
 }) {
   const n = useNames();
-  const { f, hide } = useFmt();
+  const { f, r: rm, hide } = useFmt();
   let value: string;
   let valueSub: string | undefined;
   let muted = false;
+  // Money in is blue, money out is red, so no + or - sign; a transfer stays white.
+  let tone: string = C.fg;
   if (accountView) {
     const v = t.kind === 'income' ? t.amount : t.kind === 'expense' ? -t.amount : t.account === accountView ? -t.amount : t.amount;
-    value = hide ? f(v) : v > 0 ? `+${plain(v)}` : `${MINUS}${plain(v)}`;
+    value = hide ? f(v) : rm(Math.abs(v));
+    tone = v > 0 ? C.income : v < 0 ? C.expense : C.fg;
   } else if (t.kind === 'transfer') {
-    value = f(t.amount);
-    muted = true;
+    value = rm(t.amount);
   } else if (t.kind === 'income') {
-    value = hide ? f(0) : `+${plain(t.amount)}`;
+    value = hide ? f(0) : t.adjust ? `+${rm(t.amount)}` : rm(t.amount);
     muted = !!t.adjust;
+    tone = C.income;
   } else {
-    value = hide ? f(0) : `${MINUS}${plain(statAmount(t))}`;
-    if (t.split && !hide) valueSub = `of ${plain(t.amount)}`;
+    value = hide ? f(0) : t.adjust ? `${MINUS}${rm(statAmount(t))}` : rm(statAmount(t));
+    if (t.split && !hide) valueSub = `of ${rm(t.amount)}`;
     muted = !!t.adjust;
+    tone = C.expense;
   }
-  const title = txnTitle(t, n);
+  const what = t.kind === 'transfer' ? 'Transfer' : t.adjust ? 'Adjusted' : n.cat(t.cat);
+  const note = t.note.trim();
+  const where = t.kind === 'transfer' ? `${n.account(t.account)} → ${n.account(t.to)}` : accountView ? '' : n.account(t.account);
+  const extras = [date ? shortDate(t.date) : '', t.split?.group ?? '', t.repeat ? 'Repeats' : '', t.place?.name?.split(',')[0] ?? ''].filter(Boolean);
+  // No note: the account (or the category, where there is no column for it) takes its place.
+  const title = note || where || what;
+  const sub = [note ? where : '', ...extras].filter(Boolean).join(' · ');
+  const amount = (
+    <T lines={1} style={{ color: muted ? C.fg3 : tone }}>
+      {value}
+    </T>
+  );
   return (
-    <Row
-      title={
-        t.fresh ? (
-          // Added from a notification and not opened yet.
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessible accessibilityLabel={`${title}, new`}>
-            <T lines={1} style={{ flexShrink: 1 }}>
-              {title}
-            </T>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.fg }} />
-          </View>
-        ) : (
-          title
-        )
-      }
-      sub={txnSub(t, n, { date, account: !accountView })}
-      value={
-        t.savings ? (
-          // Paid from savings: a small potli before the amount says so without words.
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} accessible accessibilityLabel={`${value}, from savings`}>
-            <Potli size={13} color={C.fg3} />
-            <T lines={1} style={{ color: muted ? C.fg3 : C.fg }}>
-              {value}
-            </T>
-          </View>
-        ) : (
-          <T lines={1} style={{ color: muted ? C.fg3 : C.fg }}>
-            {value}
-          </T>
-        )
-      }
-      valueSub={valueSub}
+    <Pressable
       onPress={onPress}
-      last={last}
-    />
+      accessibilityRole="button"
+      accessibilityLabel={`${showCat ? `${what}, ` : ''}${title}${sub ? `, ${sub}` : ''}, ${value}${t.fresh ? ', new' : ''}`}
+      style={({ pressed }) => [txnRow.row, flat && { backgroundColor: C.s1 }, pressed && { backgroundColor: C.s2 }]}>
+      {showCat ? (
+        <T lines={1} style={txnRow.cat}>
+          {what}
+        </T>
+      ) : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <T lines={1} style={{ flexShrink: 1 }}>
+            {title}
+          </T>
+          {t.fresh ? <View style={txnRow.dot} /> : null}
+        </View>
+        {sub ? (
+          <T v="sub" lines={1} style={{ marginTop: 2 }}>
+            {sub}
+          </T>
+        ) : null}
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0, maxWidth: '40%' }}>
+        {t.savings ? (
+          // Paid from savings: a small potli before the amount says so without words.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Potli size={13} color={C.fg3} />
+            {amount}
+          </View>
+        ) : (
+          amount
+        )}
+        {valueSub ? (
+          <T v="sub" lines={1}>
+            {valueSub}
+          </T>
+        ) : null}
+      </View>
+      {!flat && !last ? <View style={txnRow.line} /> : null}
+    </Pressable>
   );
 }
 
+const txnRow = {
+  row: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, minHeight: 60, paddingVertical: 9, paddingHorizontal: 16 },
+  cat: { width: 84, color: C.fg3, fontSize: 14.5 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.fg },
+  line: { position: 'absolute' as const, left: 16, right: 0, bottom: 0, height: 0.5, backgroundColor: C.line },
+};
+
 // ---------------------------------------------------------------- calendar
+
+/** What a calendar day shows: money in (blue), money out (red), and the net in white when it has both. */
+export interface DayMark {
+  in?: string;
+  out?: string;
+  net?: string;
+}
 
 /**
  * A month grid, or the days from `from` to `to` (a month that starts on the 25th).
- * `marks` gives the small figures under a day (spent, received). Weeks start on Monday.
+ * `marks` gives the small figures under a day. Weeks start on Monday; Saturday is
+ * blue and Sunday red, as on a wall calendar.
  */
 export function CalendarGrid({
   month,
@@ -169,6 +219,7 @@ export function CalendarGrid({
   marks,
   min,
   max,
+  span,
 }: {
   /** Any date inside the month to show. */
   month: string;
@@ -176,9 +227,11 @@ export function CalendarGrid({
   to?: string;
   selected?: string;
   onPick: (day: string) => void;
-  marks?: Record<string, { out?: string; in?: string }>;
+  marks?: Record<string, DayMark>;
   min?: string;
   max?: string;
+  /** A first and last day to show joined by a band (the last can still be missing). */
+  span?: { start: string; end?: string };
 }) {
   const [y, m] = parts(month);
   const first = from ?? iso(y, m, 1);
@@ -193,11 +246,14 @@ export function CalendarGrid({
   const weeks: Array<Array<string | null>> = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
   const tall = !!marks;
+  const H = tall ? 76 : 44;
+  // Column 5 is Saturday, 6 Sunday.
+  const dayTone = (j: number) => (j === 5 ? C.income : j === 6 ? C.expense : undefined);
   return (
-    <View style={{ paddingHorizontal: 8 }}>
+    <View style={{ paddingHorizontal: tall ? 0 : 8 }}>
       <View style={{ flexDirection: 'row' }}>
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-          <T key={d} v="label" style={{ flex: 1, textAlign: 'center', fontSize: 11.5, paddingVertical: 6 }}>
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, j) => (
+          <T key={d} v="label" style={{ width: COL, textAlign: 'center', fontSize: 11.5, paddingVertical: 6, color: dayTone(j) ?? C.fg3 }}>
             {d.slice(0, 2)}
           </T>
         ))}
@@ -205,9 +261,13 @@ export function CalendarGrid({
       {weeks.map((w, i) => (
         <View key={i} style={{ flexDirection: 'row', borderTopWidth: tall ? 0.5 : 0, borderTopColor: C.line }}>
           {w.map((d, j) => {
-            if (!d) return <View key={j} style={{ flex: 1, height: tall ? 64 : 44 }} />;
+            const edge = tall && j < 6 ? { borderRightWidth: 0.5, borderRightColor: C.line } : null;
+            if (!d) return <View key={j} style={[{ width: COL, height: H }, edge]} />;
             const off = (min && d < min) || (max && d > max);
-            const on = d === selected;
+            const ends = !!span?.end && span.end > span.start;
+            const on = d === selected || d === span?.start || d === span?.end;
+            // The band runs from the middle of the first day to the middle of the last.
+            const band = !ends || !span?.end ? null : d === span.start ? 'start' : d === span.end ? 'end' : d > span.start && d < span.end ? 'mid' : null;
             const isToday = d === now;
             const mk = marks?.[d];
             return (
@@ -216,26 +276,45 @@ export function CalendarGrid({
                 disabled={!!off}
                 onPress={() => onPick(d)}
                 accessibilityRole="button"
-                accessibilityLabel={`${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`}
+                accessibilityLabel={`${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}${mk?.in ? `, in ${mk.in}` : ''}${mk?.out ? `, out ${mk.out}` : ''}`}
                 accessibilityState={{ selected: on }}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  height: tall ? 64 : 44,
-                  alignItems: 'center',
-                  paddingTop: tall ? 5 : 0,
-                  justifyContent: tall ? 'flex-start' : 'center',
-                  opacity: pressed ? 0.55 : 1,
-                })}>
+                style={({ pressed }) => [
+                  {
+                    width: COL,
+                    height: H,
+                    alignItems: tall ? 'stretch' : 'center',
+                    paddingTop: tall ? 4 : 0,
+                    paddingHorizontal: tall ? 3 : 0,
+                    justifyContent: tall ? 'flex-start' : 'center',
+                    opacity: pressed ? 0.55 : 1,
+                  },
+                  edge,
+                  tall && on && { backgroundColor: C.s2 },
+                ]}>
+                {band ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      top: (H - 28) / 2,
+                      height: 28,
+                      left: band === 'start' ? '50%' : 0,
+                      right: band === 'end' ? '50%' : 0,
+                      backgroundColor: C.s2,
+                    }}
+                  />
+                ) : null}
                 <View
                   collapsable={false}
                   style={[
                     {
-                      minWidth: 28,
-                      height: 28,
+                      minWidth: tall ? 24 : 28,
+                      height: tall ? 22 : 28,
                       paddingHorizontal: 4,
-                      borderRadius: 14,
+                      borderRadius: tall ? 6 : 14,
                       alignItems: 'center',
                       justifyContent: 'center',
+                      alignSelf: tall ? 'flex-start' : 'center',
                       backgroundColor: on ? C.fg : 'rgba(0,0,0,0)',
                       borderWidth: 1,
                       borderColor: isToday && !on ? C.fg3 : 'rgba(0,0,0,0)',
@@ -244,21 +323,26 @@ export function CalendarGrid({
                   <Text
                     style={{
                       fontFamily: on ? F.semibold : F.regular,
-                      fontSize: 13.5,
-                      color: on ? C.on : off ? C.line2 : C.fg2,
+                      fontSize: tall ? 12.5 : 13.5,
+                      color: on ? C.on : off ? C.line2 : dayTone(j) ?? C.fg2,
                     }}
                     maxFontSizeMultiplier={1.2}>
                     {spans && +d.slice(8) === 1 ? `1 ${MON[+d.slice(5, 7) - 1]}` : +d.slice(8)}
                   </Text>
                 </View>
+                {mk?.in ? (
+                  <Text style={[cell.fig, { color: C.income, marginTop: 3 }]} numberOfLines={1} maxFontSizeMultiplier={1}>
+                    {mk.in}
+                  </Text>
+                ) : null}
                 {mk?.out ? (
-                  <Text style={{ fontFamily: F.regular, fontSize: 10, lineHeight: 13, color: C.fg, marginTop: 1 }} numberOfLines={1} maxFontSizeMultiplier={1}>
+                  <Text style={[cell.fig, { color: C.expense, marginTop: mk.in ? 0 : 3 }]} numberOfLines={1} maxFontSizeMultiplier={1}>
                     {mk.out}
                   </Text>
                 ) : null}
-                {mk?.in ? (
-                  <Text style={{ fontFamily: F.regular, fontSize: 10, lineHeight: 13, color: C.fg3 }} numberOfLines={1} maxFontSizeMultiplier={1}>
-                    {mk.in}
+                {mk?.net ? (
+                  <Text style={[cell.fig, { color: C.fg }]} numberOfLines={1} maxFontSizeMultiplier={1}>
+                    {mk.net}
                   </Text>
                 ) : null}
               </Pressable>
@@ -270,6 +354,15 @@ export function CalendarGrid({
   );
 }
 
+// Every column the same width. With flex: 1 a cell's padding and border were
+// added on top of its share, so a week with empty days drew its lines off the
+// lines of the week above.
+const COL = '14.2857%';
+
+const cell = {
+  fig: { fontFamily: F.regular, fontSize: 10, lineHeight: 13, textAlign: 'right' as const, fontVariant: ['tabular-nums' as const] },
+};
+
 /** Short figure for a calendar cell: 850, 2.1k, 35k, 1.2m. */
 export function compact(paisa: number): string {
   const r = Math.round(paisa / 100);
@@ -277,6 +370,12 @@ export function compact(paisa: number): string {
   if (r < 10000) return `${(r / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   if (r < 1000000) return `${Math.round(r / 1000)}k`;
   return `${(r / 1000000).toFixed(1).replace(/\.0$/, '')}m`;
+}
+
+/** A calendar cell's figure: whole rupees with commas up to 99,999 (it fits), then 434k, 1.2m. */
+export function cellAmount(paisa: number): string {
+  const r = Math.round(Math.abs(paisa) / 100);
+  return r < 100000 ? r.toLocaleString('en-US') : compact(Math.abs(paisa));
 }
 
 /** A sheet with a calendar and quick picks, for an entry's date. */
@@ -316,6 +415,45 @@ export function DateSheet({ open, value, onClose, onPick }: { open: boolean; val
       </View>
       <CalendarGrid month={month} selected={value} onPick={onPick} />
     </Sheet>
+  );
+}
+
+/**
+ * Your own first and last day, for Stats. The first tap starts the span, the
+ * second ends it; a tap after that starts a new one.
+ */
+export function PeriodPicker({ start, end, onPick }: { start: string; end: string; onPick: (start: string, end: string) => void }) {
+  const [a, setA] = useState(start);
+  const [b, setB] = useState<string | null>(end);
+  const [month, setMonth] = useState(end);
+  const [y, m] = parts(month);
+  const thisYear = today().slice(0, 4);
+  const name = (d: string) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]}${d.slice(0, 4) === thisYear ? '' : ` ${d.slice(0, 4)}`}`;
+  const tap = (d: string) => {
+    if (b || d < a) {
+      setA(d);
+      setB(null);
+    } else setB(d);
+  };
+  return (
+    <View>
+      <T style={{ paddingHorizontal: 16, paddingBottom: 6, color: b ? C.fg : C.fg2 }}>{b ? (a === b ? name(a) : `${name(a)} – ${name(b)}`) : `${name(a)} – now tap the last day`}</T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
+        <Pressable onPress={() => setMonth(addMonths(month, -1))} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Previous month">
+          <Icon name="chevL" size={20} color={C.fg2} />
+        </Pressable>
+        <T v="medium" style={{ flex: 1, textAlign: 'center' }}>
+          {MONTHS[m - 1]} {y}
+        </T>
+        <Pressable onPress={() => setMonth(addMonths(month, 1))} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Next month">
+          <Icon name="chevR" size={20} color={C.fg2} />
+        </Pressable>
+      </View>
+      <CalendarGrid month={month} span={{ start: a, end: b ?? undefined }} onPick={tap} />
+      <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+        <Button label="Show" disabled={!b} onPress={() => b && onPick(a, b)} />
+      </View>
+    </View>
   );
 }
 
@@ -375,69 +513,73 @@ export function MonthSheet({
   );
 }
 
-/** The title used on Activity and Stats: "December 2026" with a small arrow; opens MonthSheet. */
 /**
- * The month at the top of Activity and Stats, in the middle: an arrow on each
- * side changes it in one tap, a tap on the name opens the month picker. One
- * slot on each side for an icon or a word; both slots are the same width, so
- * the month stays centred.
+ * The top of Activity and Stats, as Money Manager has it: the dates on the left
+ * with an arrow either side to step them (a tap on them opens a picker), and on
+ * the right what to show.
  */
-export function MonthBar({
+export function PeriodBar({
   label,
-  year,
-  range,
+  sub,
+  unit,
   onPrev,
   onNext,
   onPick,
-  left,
+  lead,
   right,
-  side = 48,
-  unit = 'month',
 }: {
   label: string;
-  year?: number | string;
-  range?: string;
-  onPrev: () => void;
-  onNext: () => void;
-  onPick: () => void;
-  left?: React.ReactNode;
+  /** "25 Oct – 24 Nov" under the month, when months do not start on the 1st. */
+  sub?: string;
+  unit: string;
+  /** No arrows for your own first and last day. */
+  onPrev?: () => void;
+  onNext?: () => void;
+  onPick?: () => void;
+  lead?: React.ReactNode;
   right?: React.ReactNode;
-  side?: number;
-  unit?: 'month' | 'year';
 }) {
   return (
-    <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 }}>
-      <View style={{ width: side, alignItems: 'flex-start' }}>{left}</View>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-        <IconBtn icon="chevL" a11y={`Previous ${unit}`} onPress={onPrev} color={C.fg2} />
-        <Pressable
-          onPress={onPick}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={`${label}${year ? ` ${year}` : ''}. Pick a ${unit}`}
-          style={({ pressed }) => [{ alignItems: 'center', paddingHorizontal: 4, minWidth: 0, flexShrink: 1 }, pressed && { opacity: 0.6 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-            <T v="root" lines={1}>
-              {label}
-            </T>
-            {year ? (
-              <T v="sub" style={{ fontSize: 14 }}>
-                {year}
-              </T>
-            ) : null}
-          </View>
-          {range ? (
-            <T v="label" style={{ marginTop: -2 }}>
-              {range}
-            </T>
-          ) : null}
-        </Pressable>
-        <IconBtn icon="chevR" a11y={`Next ${unit}`} onPress={onNext} color={C.fg2} />
-      </View>
-      <View style={{ width: side, alignItems: 'flex-end' }}>{right}</View>
+    <View style={bar.row}>
+      {onPrev ? <IconBtn icon="chevL" a11y={`Previous ${unit}`} onPress={onPrev} color={C.fg2} /> : null}
+      <Pressable
+        onPress={onPick}
+        disabled={!onPick}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. Change`}
+        style={({ pressed }) => [bar.label, !onPrev && { paddingLeft: 12 }, pressed && { opacity: 0.6 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {lead}
+          <Text style={bar.text} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            {label}
+          </Text>
+        </View>
+        {sub ? <T v="label">{sub}</T> : null}
+      </Pressable>
+      {onNext ? <IconBtn icon="chevR" a11y={`Next ${unit}`} onPress={onNext} color={C.fg2} /> : null}
+      <View style={{ flex: 1 }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>{right}</View>
     </View>
   );
 }
+
+/** The outlined button on the right of PeriodBar: "Monthly ⌄". */
+export function PillButton({ label, a11y, onPress }: { label: string; a11y: string; onPress: () => void }) {
+  return (
+    <Tap onPress={onPress} a11y={a11y} scale={0.95} style={bar.pill} pressed={{ backgroundColor: C.s1 }}>
+      <T style={{ color: C.fg2, fontSize: 14 }}>{label}</T>
+      <Icon name="down" size={13} color={C.fg3} />
+    </Tap>
+  );
+}
+
+const bar = {
+  row: { height: 56, flexDirection: 'row' as const, alignItems: 'center' as const, paddingLeft: 4, paddingRight: 16 },
+  label: { minWidth: 0, flexShrink: 1, paddingHorizontal: 2, justifyContent: 'center' as const },
+  text: { fontFamily: F.semibold, fontSize: 19, color: C.fg, letterSpacing: -0.2, fontVariant: ['tabular-nums' as const] },
+  pill: { height: 34, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.line2, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4 },
+};
 
 // ---------------------------------------------------------------- people as rows
 

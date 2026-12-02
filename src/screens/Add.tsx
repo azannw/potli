@@ -1,23 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F } from '../theme';
 import {
   Box,
   Button,
   Choices,
-  Field,
   Icon,
-  IconName,
   InputRef,
   Item,
-  Keypad,
   Nav,
-  Potli,
   Row,
   Screen,
   Sheet,
   T,
-  Tabs,
   Tap,
   TextAction,
   Tiles,
@@ -42,12 +38,13 @@ import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
 import { addDays, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
-import { computeSplit, plain } from '../money';
+import { clock, computeSplit, isoDay, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
-import { guessCat, resolveAccount } from '../book/capture';
+import { fromHistory, guessCat, resolveAccount } from '../book/capture';
 
-import { evalExpr, pressKey, showExpr } from '../book/keypad';
+import { dividesByZero, evalExpr, hasOp, pressKey, showExpr } from '../book/keypad';
+import { CalcKeys } from '../calculator';
 
 const toExpr = (paisa: number) => plain(paisa).replace(/,/g, '');
 
@@ -112,24 +109,32 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const fromCap = params.capture ? book.captures?.find((s) => s.id === params.capture) : undefined;
   // The notification behind this entry or this draft, shown under the note.
   const origin = fromCap ?? (existing?.auto ? book.captures?.find((s) => s.id === existing.auto) : undefined);
-  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? fromCap?.kind ?? params.kind ?? 'expense';
+  // Money between two accounts of yours ("Between your accounts?"): it opens as a transfer.
+  const capMove = fromCap?.why === 'transfer';
+  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? (capMove ? 'transfer' : fromCap?.kind) ?? params.kind ?? 'expense';
   const start = defaultsFor(startKind);
   const guessed = fromCap && startKind !== 'transfer' ? guessCat(book, { ...fromCap, kind: startKind }) : undefined;
   const capCat = validCat(guessed, startKind) ? guessed : undefined;
   const capAccount = fromCap ? resolveAccount(book, fromCap) : undefined;
+  // The other account of the transfer, and which way it went: money in came from the other one.
+  const capOther = capMove && fromCap?.other ? resolveAccount(book, { source: fromCap.other }) : undefined;
+  const capFrom = capMove && fromCap?.kind === 'income' ? capOther : capAccount;
+  const capTo = capMove ? (fromCap?.kind === 'income' ? capAccount : capOther) : undefined;
 
   const [kind, setKind] = useState<Kind>(startKind);
   const [expr, setExpr] = useState(
     existing ? toExpr(existing.amount) : saved ? toExpr(saved.t.amount) : fromCap?.amount ? toExpr(fromCap.amount) : '',
   );
-  const [note, setNote] = useState(existing?.note ?? saved?.t.note ?? fromCap?.merchant ?? '');
+  const [note, setNote] = useState(existing?.note ?? saved?.t.note ?? (fromCap ? fromHistory(book, fromCap)?.note ?? fromCap.merchant : undefined) ?? '');
   const savedCat = saved && validCat(saved.t.cat, startKind) ? saved.t.cat : undefined;
   const savedAccount = saved && valid(saved.t.account) ? saved.t.account : undefined;
   const savedTo = saved && valid(saved.t.to) && saved.t.to !== (savedAccount ?? start.account) ? saved.t.to : undefined;
   // An entry being edited keeps exactly what it has, even no category.
   const [cat, setCat] = useState<string | undefined>(existing ? existing.cat : savedCat ?? capCat ?? start.cat);
-  const [account, setAccount] = useState<string>(existing?.account ?? savedAccount ?? (valid(capAccount) ? capAccount! : start.account));
-  const [to, setTo] = useState<string | undefined>(existing ? existing.to : savedTo ?? start.to);
+  const [account, setAccount] = useState<string>(existing?.account ?? savedAccount ?? (valid(capFrom) ? capFrom! : start.account));
+  const [to, setTo] = useState<string | undefined>(
+    existing ? existing.to : savedTo ?? (valid(capTo) && capTo !== (valid(capFrom) ? capFrom : start.account) ? capTo : start.to),
+  );
   const [date, setDate] = useState(existing?.date ?? params.date ?? fromCap?.date ?? now);
 
   // Opening an entry the phone recorded is seeing it: its dot goes.
@@ -140,6 +145,21 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [every, setEvery] = useState<Every | null>(null);
   // Paid with money kept from earlier months: spending, but not this month's.
   const [fromSavings, setFromSavings] = useState(!!existing?.savings);
+  // Longer words and a photo: kept with the entry, shown only here, never in the lists.
+  const [desc, setDesc] = useState(existing?.desc ?? '');
+  const [photo, setPhoto] = useState<string | undefined>(existing?.photo);
+  const [photoBig, setPhotoBig] = useState(false);
+  const savedRef = useRef(false);
+  const photoRef = useRef(photo);
+  photoRef.current = photo;
+  // A photo taken here and not saved with the entry goes when the screen closes.
+  useEffect(
+    () => () => {
+      const p = photoRef.current;
+      if (!savedRef.current && p && p !== existing?.photo) Native?.deletePhoto?.(p);
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // Where it happened: the saved one when editing, else the phone's location now
   // (Save where I spend). A place found now only fits an entry for today.
   const [place, setPlace] = useState<Place | undefined>(existing ? existing.place : fromCap?.place);
@@ -164,9 +184,36 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const openMap = (p: Place) =>
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`).catch(() => {});
   const [split, setSplit] = useState<SplitState | null>(null);
-  const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved'>(null);
+  const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved' | 'photo'>(null);
+  const formRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  // While the description is typed, its last line stays in view above the keyboard.
+  const descing = useRef(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [typing, setTyping] = useState(false);
+  // Room the form does not need goes to the keys (taller keys, as Money Manager has
+  // them) instead of an empty band above the amount. The keys grow ONCE, when the
+  // screen opens, and after that only give room back when the form needs more.
+  // Growing and shrinking freely made them bounce every frame (one step of key
+  // height moves the form by about 10, so a spare of 5 flipped to -5 and back).
+  // The line under the amount always keeps its place, so a sum never moves them.
+  const [extraKey, setExtraKey] = useState(0);
+  const boxH = useRef(0);
+  const bodyH = useRef(0);
+  const keysSet = useRef(false);
+  const fitKeys = () => {
+    if (typing || !boxH.current || !bodyH.current) return;
+    // The place row (Save where I spend) comes a moment later: keep its 46 free from
+    // the start, so the keys do not shrink under a finger when it arrives.
+    const placeComing = !place && !existing && !fromCap?.place && book.settings.place && Native?.placeNow ? 46 : 0;
+    const spare = boxH.current - bodyH.current - placeComing;
+    if (!keysSet.current) {
+      keysSet.current = true;
+      if (spare > 10) setExtraKey(Math.min(16, Math.floor(spare / 10)));
+    } else if (spare < -2) {
+      setExtraKey((e) => Math.max(0, e - Math.ceil(-spare / 10)));
+    }
+  };
+  const insets = useSafeAreaInsets();
   const noteRef = useRef<InputRef>(null);
 
   // Groups, for Split. Only listens while signed in (always, after the first start online).
@@ -179,7 +226,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   // True only after "Don't split": the one way a saved split is taken out of its group.
   const [unsplit, setUnsplit] = useState(false);
   // The sum as shown: past three lines only its end, where the typing is, stays in view.
-  const exprSize = expr.length > 22 ? 24 : expr.length > 16 ? 28 : expr.length > 10 ? 36 : 46;
+  const exprSize = expr.length > 22 ? 20 : expr.length > 16 ? 22 : expr.length > 10 ? 25 : 28;
   const exprFull = showExpr(expr);
   // About how many characters fit in three lines on this screen at this text size.
   const win = useWindowDimensions();
@@ -225,11 +272,18 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       noteRef.current?.blur();
       setTyping(false);
     });
-    return () => sub.remove();
+    // Once the keyboard is fully up, the description and what is under it sit above it.
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      if (descing.current) setTimeout(() => formRef.current?.scrollToEnd({ animated: true }), 60);
+    });
+    return () => {
+      sub.remove();
+      shown.remove();
+    };
   }, []);
 
   const amount = evalExpr(expr) ?? 0;
-  const hasOp = /\d[+-]\d/.test(expr);
+  const isSum = hasOp(expr);
 
   // ---- split maths
   const me = splitGroup?.members.find((m) => m.uid === uid);
@@ -287,6 +341,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       ...(kind === 'transfer' ? { to } : { cat }),
       ...(kind === 'expense' && fromSavings && !existing?.adjust ? { savings: true } : {}),
       ...(shownPlace ? { place: shownPlace } : {}),
+      ...(desc.trim() ? { desc: desc.trim() } : {}),
+      ...(photo ? { photo } : {}),
     };
     if (kind === 'expense' && split && splitGroup && me && splitResult?.ok) {
       const title = (note.trim() || names.cat(cat)).slice(0, 60);
@@ -322,6 +378,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       if (!base.split) delete next.split;
       if (!base.savings) delete next.savings;
       if (!base.place) delete next.place;
+      if (!base.desc) delete next.desc;
+      if (!base.photo) delete next.photo;
+      // A photo taken out or swapped: the old file goes.
+      if (existing.photo && existing.photo !== photo) Native?.deletePhoto?.(existing.photo);
       if (next.kind === 'transfer') delete next.cat;
       else delete next.to;
       updateTxn(next);
@@ -337,6 +397,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   const save = () => {
     if (!commit()) return;
+    savedRef.current = true;
     dirtyRef.current = false;
     navigation.goBack();
     // Saved into a month other than this one: say where it went.
@@ -346,13 +407,16 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   };
 
   // Leaving a typed, unsaved entry asks first (Cancel and Android Back).
-  dirtyRef.current = !editing && (expr !== '' || note.trim() !== '');
+  dirtyRef.current = !editing && (expr !== '' || note.trim() !== '' || desc.trim() !== '' || !!photo);
   const cancel = () => navigation.goBack();
 
   const saveAndNext = () => {
     if (!commit()) return;
     setExpr('');
     setNote('');
+    // The photo was saved with the entry: only forget it here.
+    setDesc('');
+    setPhoto(undefined);
     setEvery(null);
     setSplit(null);
     setFromSavings(false);
@@ -417,239 +481,150 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const bal = useMemo(() => balances(book), [book]);
   const accountChoices = visibleAccounts.map((a) => ({ key: a.id, label: a.name, sub: f(bal[a.id] ?? 0) }));
 
+  // The time it was added goes with its day: now for a new entry, the saved time for an old one.
+  const madeAt = existing ? existing.created : Date.now();
+  const timeLabel = madeAt && isoDay(new Date(madeAt)) === date ? `, ${clock(madeAt)}` : '';
   const dateLabel =
-    date === now ? `Today, ${shortDate(date)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date)}` : shortDate(date);
+    (date === now ? `Today, ${shortDate(date)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date)}` : shortDate(date)) + timeLabel;
 
-  return (
-    <Screen>
-      <Nav
-        left={{ icon: 'x', a11y: 'Close', onPress: cancel }}
-        titleNode={
-          <Tabs
-            tabs={[
-              { key: 'expense', label: 'Expense' },
-              { key: 'income', label: 'Income' },
-              { key: 'transfer', label: 'Transfer' },
-            ]}
-            value={kind}
-            onChange={switchKind}
-            style={[{ borderBottomWidth: 0, paddingHorizontal: 0, gap: 18 }, kindLocked && { opacity: 0.55 }]}
-          />
-        }
-        right={
-          editing
-            ? [{ icon: 'trash', a11y: 'Delete entry', onPress: remove }]
-            : [{ icon: 'star', a11y: 'Favourites', onPress: () => setSheet('saved') }]
-        }
-      />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
-        <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}>
-          <Pressable
-            onPress={() => {
-              noteRef.current?.blur();
-              Keyboard.dismiss();
-              setTyping(false);
-            }}
-            accessibilityLabel={`Amount ${showExpr(expr)} rupees`}
-            style={{ paddingHorizontal: 16, paddingTop: 14, minHeight: 74 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-              <Text style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }} maxFontSizeMultiplier={1.2}>
-                Rs
-              </Text>
-              <Text
-                style={{
-                  flexShrink: 1,
-                  fontFamily: F.semibold,
-                  fontSize: exprSize,
-                  lineHeight: Math.round(exprSize * 1.18),
-                  letterSpacing: -1.2,
-                  color: expr ? C.fg : C.fg3,
-                  fontVariant: ['tabular-nums'],
-                }}
-                numberOfLines={3}
-                maxFontSizeMultiplier={1.15}>
-                {exprShown}
-              </Text>
-              {!typing ? (
-                <View
-                  style={{
-                    width: 2,
-                    height: Math.round(exprSize * 0.74),
-                    marginBottom: Math.round(exprSize * 0.22),
-                    backgroundColor: C.fg,
-                    alignSelf: 'flex-end',
-                    marginLeft: -4,
-                  }}
-                />
-              ) : null}
-            </View>
-            {hasOp && amount !== 0 ? (
-              <T v="sub" style={{ marginTop: 2 }}>
-                = {amount < 0 ? `−${plain(amount)}` : plain(amount)}
-              </T>
-            ) : null}
-          </Pressable>
+  // ---------------------------------------------------------------- the screen
 
-          <View style={{ paddingHorizontal: 16 }}>
-            <Field
-              ref={noteRef}
-              value={note}
-              onChangeText={setNote}
-              onFocus={() => setTyping(true)}
-              placeholder="Note"
-              maxLength={200}
-              returnKeyType="done"
-              accessibilityLabel="Note"
-            />
-            {shownPlace ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, marginTop: 2 }}>
-                <Pressable
-                  onPress={() => openMap(shownPlace)}
-                  accessibilityRole="link"
-                  accessibilityLabel={`${shownPlace.name ?? 'Place'}. Open in Maps`}
-                  hitSlop={6}
-                  style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }, pressed && { opacity: 0.6 }]}>
-                  <Icon name="pin" size={16} color={C.fg3} />
-                  <T v="sub" lines={1} style={{ color: C.fg2, flexShrink: 1 }}>
-                    {shownPlace.name ?? 'Place saved'}
-                  </T>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setPlace(undefined);
-                    setPlaceIsNow(false);
-                  }}
-                  accessibilityLabel="Leave the place out"
-                  hitSlop={8}
-                  style={({ pressed }) => [{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 }, pressed && { backgroundColor: C.s1 }]}>
-                  <Icon name="x" size={16} color={C.fg3} />
-                </Pressable>
-              </View>
-            ) : null}
-            {origin?.text ? (
-              <T v="sub" lines={2} style={{ color: C.fg3, paddingTop: 8 }}>
-                {origin.text}
-              </T>
-            ) : null}
-          </View>
+  const closeKeyboard = () => {
+    noteRef.current?.blur();
+    Keyboard.dismiss();
+    setTyping(false);
+  };
+  const amountText = amount < 0 ? `−${plain(amount)}` : plain(amount);
+  // The kind's colour, as in Money Manager: its box, the line under the amount and the Save key. A transfer stays white.
+  const tint = kind === 'expense' ? C.expense : kind === 'income' ? C.income : C.fg;
+  const zero = dividesByZero(expr);
+  const catValue = existing?.adjust ? 'Adjustment' : cat ? names.cat(cat) : 'Choose';
+  const catKind = kind === 'income' ? 'income' : 'expense';
+  const allCats = ranked(catKind);
 
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>
-            {kind === 'transfer' ? (
-              <>
-                <Pick icon="wallet" a11y="From" value={names.account(account)} onPress={() => setSheet('from')} />
-                <Pick icon="arrowR" a11y="To" value={to ? names.account(to) : 'Choose'} onPress={() => setSheet('to')} warn={!!to && to === account} />
-              </>
-            ) : (
-              <>
-                {existing?.adjust ? (
-                  <Pick icon="tag" a11y="Type" value="Adjustment" />
-                ) : (
-                  <Pick icon="tag" a11y="Category" value={cat ? names.cat(cat) : 'Choose'} onPress={() => setSheet('cat')} />
-                )}
-                <Pick icon="wallet" a11y={kind === 'income' ? 'Into' : 'From'} value={names.account(account)} onPress={() => setSheet('from')} />
-              </>
-            )}
-          </View>
+  const navRight = editing
+    ? [{ icon: 'trash' as const, a11y: 'Delete entry', onPress: remove }]
+    : [{ icon: 'star' as const, a11y: 'Favourites', onPress: () => setSheet('saved') }];
 
-          <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 }}>
-            <Opt wide icon={(c) => <Icon name="cal" size={18} color={c} />} label={dateLabel} a11y={`Date: ${dateLabel}`} onPress={() => setSheet('date')} />
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
-            {kind === 'expense' && !existing?.pay ? (
-              <Opt
-                fill
-                name="Split"
-                icon={(c) => <Icon name="split" size={19} color={c} />}
-                label={split && splitGroup ? splitGroup.name : splitUnavailable ? linked!.group : undefined}
-                a11y={split && splitGroup ? `Split with ${splitGroup.name}` : 'Split with a group'}
-                on={!!split || splitUnavailable}
-                onPress={openSplit}
-              />
-            ) : null}
-            {editing ? (
-              rule ? (
-                <Opt
-                  fill
-                  name="Repeat"
-                  icon={(c) => <Icon name="repeat" size={19} color={c} />}
-                  label={everyLabel(rule.every)}
-                  a11y={`Repeats ${everyLabel(rule.every)}`}
-                  on
-                  onPress={() => setSheet('repeat')}
-                />
-              ) : null
-            ) : (
-              <Opt
-                fill
-                name="Repeat"
-                icon={(c) => <Icon name="repeat" size={19} color={c} />}
-                label={every ? everyLabel(every) : undefined}
-                a11y={every ? `Repeats ${everyLabel(every)}` : 'Repeat'}
-                on={!!every}
-                disabled={!!split}
-                onPress={() => setSheet('repeat')}
-              />
-            )}
-            {kind === 'expense' && !existing?.adjust ? (
-              <Opt
-                fill
-                name="Savings"
-                icon={(c) => <Potli size={18} color={c} />}
-                label={fromSavings ? 'Savings' : undefined}
-                a11y={fromSavings ? 'Paid from savings, on' : 'Paid from savings'}
-                on={fromSavings}
-                onPress={() => {
-                  setFromSavings(!fromSavings);
-                  if (!fromSavings) toast('Paid from savings, not from this month');
-                }}
-              />
-            ) : null}
-          </View>
+  const placeX = (
+    <Pressable
+      onPress={() => {
+        setPlace(undefined);
+        setPlaceIsNow(false);
+      }}
+      accessibilityLabel="Leave the place out"
+      hitSlop={8}
+      style={({ pressed }) => [{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 }, pressed && { backgroundColor: C.s1 }]}>
+      <Icon name="x" size={16} color={C.fg3} />
+    </Pressable>
+  );
+  const placeRow = shownPlace ? (
+    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, marginTop: 2 }}>
+      <Pressable
+        onPress={() => openMap(shownPlace)}
+        accessibilityRole="link"
+        accessibilityLabel={`${shownPlace.name ?? 'Place'}. Open in Maps`}
+        hitSlop={6}
+        style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }, pressed && { opacity: 0.6 }]}>
+        <Icon name="pin" size={16} color={C.fg3} />
+        <T v="sub" lines={1} style={{ color: C.fg2, flexShrink: 1 }}>
+          {shownPlace.name ?? 'Place saved'}
+        </T>
+      </Pressable>
+      {placeX}
+    </View>
+  ) : null;
+  const originText = origin?.text ? (
+    <T v="sub" lines={2} style={{ color: C.fg3, paddingTop: 8 }}>
+      {origin.text}
+    </T>
+  ) : null;
 
-          {kind === 'expense' && split && splitGroup && splitResult?.ok && amount > 0 ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
-              Your share Rs {f(myShare)}
-              {amount - myShare > 0 ? ` · you get back Rs ${f(amount - myShare)}` : ''}
-            </T>
-          ) : null}
-          {amount < 0 ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              The total is below zero.
-            </T>
-          ) : null}
-          {existing?.pay ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2 }}>
-              From a payment in {existing.pay.group}. Changing the amount or date changes it there too.
-            </T>
-          ) : null}
-          {tooBig ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              The most one entry can hold is Rs 999,999,999.99.
-            </T>
-          ) : null}
-          {kind === 'transfer' && to && to === account ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              Pick two different accounts.
-            </T>
-          ) : null}
-          {kind === 'expense' && split && !splitOk && amount > 0 ? (
-            <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
-              {!me ? 'You are not in this group.' : splitResult?.status || 'Check the split.'}
-            </T>
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+  const showSplit = kind === 'expense' && !existing?.pay;
+  // An entry being edited shows Repeat only if it already repeats: editing cannot start one.
+  const showRepeat = !editing || !!rule;
+  // A photo from the camera or the gallery; a new one replaces one taken here.
+  const takePhoto = async (from: 'camera' | 'gallery') => {
+    setSheet(null);
+    try {
+      const p = await Native?.pickPhoto?.(from);
+      if (!p) return;
+      if (photo && photo !== existing?.photo) Native?.deletePhoto?.(photo);
+      setPhoto(p);
+    } catch {
+      toast('That photo could not be added');
+    }
+  };
+  const dropPhoto = () => {
+    if (photo && photo !== existing?.photo) Native?.deletePhoto?.(photo);
+    setPhoto(undefined);
+  };
+  const optKeys = (
+    <>
+      {showSplit ? (
+        <Opt
+          fill
+          name="Split"
+          icon={(c) => <Icon name="split" size={19} color={c} />}
+          label={split && splitGroup ? splitGroup.name : splitUnavailable ? linked!.group : undefined}
+          a11y={split && splitGroup ? `Split with ${splitGroup.name}` : 'Split with a group'}
+          on={!!split || splitUnavailable}
+          onPress={openSplit}
+        />
+      ) : null}
+      {showRepeat ? (
+        <Opt
+          fill
+          name="Repeat"
+          icon={(c) => <Icon name="repeat" size={19} color={c} />}
+          label={rule ? everyLabel(rule.every) : every ? everyLabel(every) : undefined}
+          a11y={rule ? `Repeats ${everyLabel(rule.every)}` : every ? `Repeats ${everyLabel(every)}` : 'Repeat'}
+          on={!!rule || !!every}
+          disabled={!rule && !!split}
+          onPress={() => setSheet('repeat')}
+        />
+      ) : null}
+    </>
+  );
 
-      {/* Stays mounted while the note is typed: the keyboard slides over it and back
-          off it, so the screen does not jump when the note gets or loses focus. */}
-      <Keypad
-        onKey={(k) => setExpr((e) => pressKey(e, k))}
-        onSave={save}
-        onSaveLong={editing ? undefined : saveAndNext}
-        canSave={canSave}
-      />
+  const notes = (
+    <>
+      {kind === 'expense' && split && splitGroup && splitResult?.ok && amount > 0 ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
+          Your share Rs {f(myShare)}
+          {amount - myShare > 0 ? ` · you get back Rs ${f(amount - myShare)}` : ''}
+        </T>
+      ) : null}
+      {amount < 0 ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
+          The total is below zero.
+        </T>
+      ) : null}
+      {existing?.pay ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2 }}>
+          From a payment in {existing.pay.group}. Changing the amount or date changes it there too.
+        </T>
+      ) : null}
+      {tooBig ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
+          The most one entry can hold is Rs 999,999,999.99.
+        </T>
+      ) : null}
+      {kind === 'transfer' && to && to === account ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
+          Pick two different accounts.
+        </T>
+      ) : null}
+      {kind === 'expense' && split && !splitOk && amount > 0 ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.warn }}>
+          {!me ? 'You are not in this group.' : splitResult?.status || 'Check the split.'}
+        </T>
+      ) : null}
+    </>
+  );
 
-      {/* ---- sheets ---- */}
+  const sheets = (
+    <>
       <Sheet
         open={sheet === 'cat'}
         onClose={() => setSheet(null)}
@@ -659,12 +634,12 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           a11y: 'Edit categories',
           onPress: () => {
             setSheet(null);
-            navigation.navigate('Categories', { kind: kind === 'income' ? 'income' : 'expense' });
+            navigation.navigate('Categories', { kind: catKind });
           },
         }}>
         <ScrollView style={{ maxHeight: 420 }}>
           <Tiles
-            items={ranked(kind === 'income' ? 'income' : 'expense')}
+            items={allCats}
             value={cat}
             onPick={(c) => {
               setCat(c.id);
@@ -688,7 +663,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         }}>
         <ScrollView style={{ maxHeight: 440 }}>
           <Choices
-            items={accountChoices}
+            // A transfer only moves money between your own accounts: names, no balances.
+            items={kind === 'transfer' ? accountChoices.map((a) => ({ key: a.key, label: a.label })) : accountChoices}
             value={sheet === 'to' ? to : account}
             onPick={(id) => {
               if (sheet === 'to') setTo(id);
@@ -811,47 +787,271 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           navigation.navigate('Main', { tab: 'groups' });
         }}
       />
+    </>
+  );
+
+  return (
+    <Screen>
+      <Nav left={{ icon: 'x', a11y: 'Close', onPress: cancel }} title={editing ? 'Edit entry' : 'New entry'} right={navRight} />
+      <Segments items={KINDS} value={kind} onChange={switchKind} disabled={kindLocked} />
+      {/* The amount stays put under the kinds; only the rows below it scroll. */}
+      <Pressable
+        onPress={closeKeyboard}
+        accessibilityLabel={`Amount ${showExpr(expr)} rupees`}
+        style={{
+          marginHorizontal: 16,
+          marginBottom: 12,
+          paddingTop: 6,
+          paddingBottom: 8,
+          minHeight: 50,
+          justifyContent: 'flex-end',
+          // The line under the amount takes the kind's colour, as the field being typed.
+          borderBottomWidth: 1.5,
+          borderBottomColor: tint,
+        }}>
+        {/* From the left: Rs, the figures light and white with the signs in grey, and
+            the total on the right only once there is a sum to work out. */}
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+          <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.fg3 }} maxFontSizeMultiplier={1.2}>
+            Rs
+          </Text>
+          <Text
+            style={{
+              flexShrink: 1,
+              fontFamily: F.regular,
+              fontSize: exprSize,
+              lineHeight: Math.round(exprSize * 1.22),
+              letterSpacing: -0.2,
+              color: expr ? C.fg : C.fg3,
+              fontVariant: ['tabular-nums'],
+            }}
+            numberOfLines={3}
+            maxFontSizeMultiplier={1.15}>
+            {exprShown.split(/( [+\u2212\u00d7\u00f7] )/).map((part, i) =>
+              i % 2 ? (
+                <Text key={i} style={{ color: C.fg3 }}>
+                  {part}
+                </Text>
+              ) : (
+                part
+              ),
+            )}
+          </Text>
+          <View style={{ flex: 1 }} />
+          {zero ? (
+            <Text style={{ fontFamily: F.regular, fontSize: 13, color: C.warn }} maxFontSizeMultiplier={1.15}>
+              Cannot divide by 0
+            </Text>
+          ) : isSum && amount !== 0 ? (
+            <Text style={{ fontFamily: F.medium, fontSize: 15, color: tint, fontVariant: ['tabular-nums'] }} maxFontSizeMultiplier={1.15}>
+              = {amountText}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
+        {/* Everything sits on top of the keys, so no gap opens between the form and them. */}
+        <ScrollView
+          ref={formRef}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          onLayout={(e) => {
+            boxH.current = e.nativeEvent.layout.height;
+            fitKeys();
+          }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingBottom: 14 }}>
+          <View
+            onLayout={(e) => {
+              // 14: the padding under the form.
+              bodyH.current = e.nativeEvent.layout.height + 14;
+              fitKeys();
+            }}>
+          <Box>
+            <Item label="Date" value={dateLabel} chevron onPress={() => setSheet('date')} />
+            {kind === 'transfer' ? (
+              <Item label="From" value={names.account(account)} chevron onPress={() => setSheet('from')} />
+            ) : existing?.adjust ? (
+              <Item label="Type" value="Adjustment" />
+            ) : (
+              <Item label="Category" value={catValue} chevron onPress={() => setSheet('cat')} />
+            )}
+            {kind === 'transfer' ? (
+              <Item label="To" value={to ? names.account(to) : 'Choose'} chevron onPress={() => setSheet('to')} />
+            ) : (
+              <Item label="Account" value={names.account(account)} chevron onPress={() => setSheet('from')} />
+            )}
+            <NoteRow inputRef={noteRef} value={note} onChange={setNote} onFocus={() => setTyping(true)} />
+          </Box>
+          {/* Description: its own line under the rows, as in Money Manager, with the camera
+              on its right. It grows with the words; the whole form scrolls, never the line. */}
+          <View style={ds.desc}>
+            <TextInput
+              value={desc}
+              onChangeText={setDesc}
+              onFocus={() => {
+                descing.current = true;
+                setTyping(true);
+                setTimeout(() => formRef.current?.scrollToEnd({ animated: true }), 300);
+              }}
+              onBlur={() => (descing.current = false)}
+              onContentSizeChange={() => {
+                if (descing.current) formRef.current?.scrollToEnd({ animated: false });
+              }}
+              placeholder="Description"
+              placeholderTextColor={C.fg3}
+              multiline
+              maxLength={2000}
+              selectionColor={C.fg2}
+              cursorColor={C.fg}
+              accessibilityLabel="Description"
+              maxFontSizeMultiplier={1.3}
+              style={ds.descInput}
+            />
+            <Pressable
+              onPress={() => setSheet('photo')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={photo ? 'Change the photo' : 'Add a photo'}
+              style={({ pressed }) => [ds.cam, pressed && { opacity: 0.5 }]}>
+              <Icon name="camera" size={22} color={C.fg2} />
+            </Pressable>
+          </View>
+          {photo ? (
+            <Pressable onPress={() => setPhotoBig(true)} accessibilityRole="imagebutton" accessibilityLabel="Photo. Open it large" style={ds.photo}>
+              <Image source={{ uri: `file://${photo}` }} style={ds.fill} resizeMode="cover" />
+              <Pressable onPress={dropPhoto} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove the photo" style={ds.photoX}>
+                <Icon name="x" size={18} color="#ffffff" />
+              </Pressable>
+            </Pressable>
+          ) : null}
+          {placeRow || originText ? (
+            <View style={{ paddingHorizontal: 18, paddingTop: 4 }}>
+              {placeRow}
+              {originText}
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 12 }}>{optKeys}</View>
+          {notes}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Stays mounted while the note is typed: the keyboard slides over it and back
+          off it, so the screen does not jump when the note gets or loses focus. */}
+      <CalcKeys
+        onKey={(k) => setExpr((e) => pressKey(e, k))}
+        onDone={save}
+        onDoneLong={editing ? undefined : saveAndNext}
+        doneLabel="Save"
+        doneColor={tint}
+        canDone={canSave}
+        keyHeight={Math.max(54, Math.min(66, Math.round((win.height - 640) / 5))) + extraKey}
+      />
+      <View style={{ height: insets.bottom, backgroundColor: C.bg }} />
+      {sheets}
+      <Sheet open={sheet === 'photo'} onClose={() => setSheet(null)} title={photo ? 'Change the photo' : 'Add a photo'}>
+        <Choices
+          items={[
+            { key: 'camera', label: 'Take a photo' },
+            { key: 'gallery', label: 'Choose from the gallery' },
+          ]}
+          onPick={(k) => takePhoto(k as 'camera' | 'gallery')}
+        />
+      </Sheet>
+      <Modal visible={photoBig && !!photo} transparent animationType="fade" onRequestClose={() => setPhotoBig(false)} statusBarTranslucent>
+        <Pressable onPress={() => setPhotoBig(false)} accessibilityLabel="Close the photo" style={ds.big}>
+          {photo ? <Image source={{ uri: `file://${photo}` }} style={ds.fill} resizeMode="contain" /> : null}
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
 
 // ---------------------------------------------------------------- small parts
 
-/** Category or account: an icon says which, the tile shows the choice. */
-function Pick({ icon, a11y, value, onPress, warn }: { icon: IconName; a11y: string; value: string; onPress?: () => void; warn?: boolean }) {
-  const body = (
-    <>
-      <Icon name={icon} size={19} color={C.fg3} />
-      <T v="medium" lines={1} style={[{ flex: 1, fontSize: 15.5 }, !onPress && { color: C.fg2 }, warn && { color: C.warn }]}>
-        {value}
-      </T>
-    </>
-  );
-  // Without onPress it is a fact, not a choice: nothing to press.
-  if (!onPress) {
-    return (
-      <View style={[pickStyle, { backgroundColor: 'transparent' }]} accessible accessibilityLabel={`${a11y}: ${value}`}>
-        {body}
-      </View>
-    );
-  }
+const KINDS: Array<{ key: Kind; label: string }> = [
+  { key: 'expense', label: 'Expense' },
+  { key: 'income', label: 'Income' },
+  { key: 'transfer', label: 'Transfer' },
+];
+
+/** Design A: the note as the last line of the details box. */
+function NoteRow({ inputRef, value, onChange, onFocus }: { inputRef: React.Ref<InputRef>; value: string; onChange: (t: string) => void; onFocus: () => void }) {
   return (
-    <Tap onPress={onPress} a11y={`${a11y}: ${value}`} scale={0.97} style={pickStyle} pressed={{ backgroundColor: C.s2 }}>
-      {body}
-    </Tap>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingLeft: 14, paddingRight: 14 }}>
+      <T>Note</T>
+      <TextInput
+        ref={inputRef}
+        value={value}
+        onChangeText={onChange}
+        onFocus={onFocus}
+        placeholder="Add a note"
+        placeholderTextColor={C.fg3}
+        maxLength={200}
+        returnKeyType="done"
+        accessibilityLabel="Note"
+        style={[formInput, { flex: 1, textAlign: 'right', color: C.fg2 }]}
+      />
+    </View>
   );
 }
-const pickStyle = {
-  flex: 1,
-  minWidth: 0,
-  height: 52,
-  borderRadius: 14,
-  backgroundColor: C.s1,
-  flexDirection: 'row' as const,
-  alignItems: 'center' as const,
-  gap: 10,
-  paddingHorizontal: 14,
+
+const ds = {
+  desc: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 10, marginHorizontal: 16, marginTop: 6, borderBottomWidth: 1, borderBottomColor: C.line2 },
+  descInput: { flex: 1, fontFamily: F.regular, fontSize: 16, lineHeight: 22, color: C.fg, paddingTop: 12, paddingBottom: 10, paddingHorizontal: 0, textAlignVertical: 'top' as const },
+  cam: { paddingTop: 11, paddingBottom: 8 },
+  photo: { marginHorizontal: 16, marginTop: 12, height: 150, borderRadius: 8, overflow: 'hidden' as const, backgroundColor: C.s1 },
+  photoX: { position: 'absolute' as const, top: 6, right: 6, width: 32, height: 32, borderRadius: 16, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: 'rgba(0,0,0,0.35)' },
+  fill: { width: '100%' as const, height: '100%' as const },
+  big: { flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', alignItems: 'center' as const, justifyContent: 'center' as const },
 };
+
+const formInput = { fontFamily: F.regular, fontSize: 16, color: C.fg, paddingVertical: 12, paddingHorizontal: 0 };
+
+/**
+ * Expense, Income and Transfer as three boxes under the title, as in Money
+ * Manager: the chosen one is outlined and written in its colour, red, blue or
+ * white, the same colour as the line under the amount and the Save key.
+ */
+function Segments({
+  items,
+  value,
+  onChange,
+  disabled,
+}: {
+  items: Array<{ key: Kind; label: string }>;
+  value: Kind;
+  onChange: (k: Kind) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <View
+      style={[{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 6 }, disabled && { opacity: 0.55 }]}
+      accessibilityRole="tablist">
+      {items.map((it) => {
+        const on = it.key === value;
+        const color = it.key === 'expense' ? C.expense : it.key === 'income' ? C.income : C.fg;
+        return (
+          <Pressable
+            key={it.key}
+            onPress={() => onChange(it.key)}
+            disabled={disabled}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            style={({ pressed }) => [
+              { flex: 1, height: 40, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', backgroundColor: C.s1 },
+              { borderColor: on ? color : C.line },
+              pressed && !on && { backgroundColor: C.s2 },
+            ]}>
+            <Text style={{ fontFamily: on ? F.semibold : F.medium, fontSize: 15.5, color: on ? color : C.fg3 }} maxFontSizeMultiplier={1.3}>
+              {it.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /**
  * Date, Split, Repeat, From savings. Off: a square icon key. On: white, and it

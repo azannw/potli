@@ -1,4 +1,6 @@
-# Potli
+<p align="center"><img src="docs/logo.png" width="96" alt="Potli logo"></p>
+
+<h1 align="center">Potli</h1>
 
 Android app to record your own money and to split shared costs in a group, for example a flat.
 
@@ -8,18 +10,19 @@ Your money (stored on the phone only):
 
 - Record expenses, income and transfers in accounts (cash, bank, cards, savings).
 - Type amounts on a keypad. Use + and − to add up a bill.
-- See entries by day or on a calendar. Search by note, category, account or amount.
-- See spending by category for a month or a year, and compare with the previous month.
+- Add a description and a photo (for example a receipt) to an entry. The photo stays on the phone.
+- See entries by day, on a calendar or by month. Search by note, description, category, account or amount.
+- See spending and income by category for a week, a month, a year or your own dates, and compare with the period before.
 - Set a budget for the month or for a category. See how much you can spend each day.
 - Repeat an entry every day, week, month or year. Save an entry to add it again with one tap.
 - Add an entry from the notification shade.
-- Record entries from bank and wallet alerts and bank texts (SMS). Unclear ones wait in a short list to check. Nothing leaves the phone.
+- Record entries from bank and wallet alerts, bank texts (SMS) and Google Wallet payments. Unclear ones wait in the list with a dot. Nothing leaves the phone.
+- Import a Money Manager backup (`.mmbak`). It adds to the entries you have.
 - Save where you spend: each entry can keep the place it happened, from the phone's location. It stays on the phone.
-- PC Manager: see and type entries in a browser on a computer on the same Wi-Fi, after a 4-digit code. The phone keeps the only copy.
+- PC Manager: see and type entries in a browser on a computer on the same Wi-Fi, after a 5-letter code. It works with Potli in the background. The phone keeps the only copy.
 - Set the day your month starts, for example the day you get your salary.
-- Mark an expense as paid from savings. It does not count against the month or the budget.
 - Carry over what is left at the end of a month to the next month.
-- Lock the app with the phone's fingerprint, face or PIN. Hide amounts.
+- Lock the app with the phone's fingerprint, face or PIN. Hide amounts. Change the text size.
 - Back up to a file, restore from it, and export to Excel.
 
 Groups (synced through Firebase):
@@ -44,7 +47,7 @@ The repository does not contain Firebase configuration or keys. Use your own Fir
 2. In Authentication, enable Anonymous sign-in. Disable automatic clean-up.
 3. Create a Firestore database in production mode.
 4. In the Firestore Rules tab, publish the contents of `firestore.rules`.
-5. Add an Android app with the package name `com.azannw.split`. Put `google-services.json` in `android/app/`.
+5. Add an Android app with the package name `com.azannw.split`, or your own package name (change `applicationId` in `android/app/build.gradle` to the same name). Put `google-services.json` in `android/app/`.
 6. Copy `src/config.example.ts` to `src/config.ts`.
 
 ## Build

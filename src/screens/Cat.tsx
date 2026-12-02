@@ -59,7 +59,7 @@ export default function Cat({ navigation, route }: Props<'Cat'>) {
         keyExtractor={(t) => t.id}
         ListHeaderComponent={header}
         renderItem={({ item, index }) => (
-          <TxnRow t={item} date last={index === list.length - 1} onPress={() => navigation.navigate('Add', { id: item.id })} />
+          <TxnRow t={item} date showCat={false} last={index === list.length - 1} onPress={() => navigation.navigate('Add', { id: item.id })} />
         )}
         ListEmptyComponent={<Empty title={`Nothing in ${p.label}`} />}
         contentContainerStyle={{ paddingBottom: 32 }}

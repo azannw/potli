@@ -6,7 +6,7 @@ import { dismissCapture, useBook } from '../book/store';
 import { sourceName, WHY_LABEL, type Seen } from '../book/capture';
 import { plain } from '../money';
 import { dayHead } from '../book/calc';
-import { MINUS, useFmt } from '../parts';
+import { useFmt } from '../parts';
 import type { Props } from '../nav';
 
 /** Notifications that look like money but need a person: add them as entries, or let them go. */
@@ -19,7 +19,7 @@ export default function Check({ navigation }: Props<'Check'>) {
     if (!s.amount) return '';
     if (hide) return '•••';
     if (s.currency && s.currency !== 'PKR') return `${s.currency} ${plain(s.amount)}`;
-    return s.kind === 'income' ? `+${plain(s.amount)}` : s.kind === 'expense' ? `${MINUS}${plain(s.amount)}` : plain(s.amount);
+    return plain(s.amount);
   };
 
   return (
@@ -60,7 +60,9 @@ export default function Check({ navigation }: Props<'Check'>) {
                 ) : null}
               </View>
               <View style={{ alignItems: 'flex-end', justifyContent: 'space-between', gap: 6 }}>
-                <T lines={1} style={{ paddingRight: 8, paddingTop: 2 }}>
+                <T
+                  lines={1}
+                  style={{ paddingRight: 8, paddingTop: 2, color: s.kind === 'income' ? C.income : s.kind === 'expense' ? C.expense : C.fg }}>
                   {amountOf(s)}
                 </T>
                 <View style={{ flexDirection: 'row', gap: 2 }}>

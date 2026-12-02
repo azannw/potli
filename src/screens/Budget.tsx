@@ -15,7 +15,9 @@ export default function Budget({ navigation }: Props<'Budget'>) {
   const now = today();
   const p = periodAt(now, book.settings.monthStart);
   const view = useMemo(() => budgetView(book.budget, book.txns, p, now), [book.budget, book.txns, p.start, now]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [editing, setEditing] = useState(false);
+  // No budget yet: straight to the amounts, with no "No budget yet" page between.
+  const [fresh] = useState(() => !budgetView(book.budget, book.txns, p, now));
+  const [editing, setEditing] = useState(fresh);
   const [draft, setDraft] = useState<Record<string, string>>({});
 
   const cats = book.cats.filter((c) => c.kind === 'expense' && (!c.hidden || book.budget.cats[c.id]));
@@ -36,7 +38,9 @@ export default function Budget({ navigation }: Props<'Budget'>) {
     };
     setBudget('total', read('total'));
     cats.forEach((c) => setBudget(c.id, read(c.id)));
-    setEditing(false);
+    // Opened to set a first budget: back to where you came from, which now shows it.
+    if (fresh) navigation.goBack();
+    else setEditing(false);
   };
 
   const amountInput = (key: string, label: string) => (
@@ -68,7 +72,7 @@ export default function Budget({ navigation }: Props<'Budget'>) {
     <Screen>
       <Nav
         back={editing ? undefined : () => navigation.goBack()}
-        left={editing ? { icon: 'x', a11y: 'Cancel', onPress: () => setEditing(false) } : undefined}
+        left={editing ? { icon: 'x', a11y: 'Cancel', onPress: () => (fresh ? navigation.goBack() : setEditing(false)) } : undefined}
         title="Budget"
         sub={`${p.label}${p.range ? ` · ${p.range}` : ''}`}
         right={

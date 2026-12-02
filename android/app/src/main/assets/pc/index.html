@@ -8,7 +8,7 @@
 /* Potli on a computer: the phone's own look. Served by the phone (PcServer.kt); every change goes through the app. */
 :root {
   --bg: #111215; --s1: #18191d; --s2: #202226; --line: #25272c; --line2: #33363c;
-  --fg: #ececee; --fg2: #a2a5ac; --fg3: #7a7e86; --warn: #e08b7f;
+  --fg: #ececee; --fg2: #a2a5ac; --fg3: #7a7e86; --warn: #e08b7f; --in: #60a5fa; --out: #f87171;
   --font: 'Geist', 'Segoe UI', system-ui, -apple-system, sans-serif;
   color-scheme: dark;
 }
@@ -55,6 +55,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .row:focus-visi
 .row .a, .row .p { color: var(--fg3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .v { text-align: right; font-weight: 500; }
 .row .v.mut { color: var(--fg3); }
+/* Money in is blue, money out is red, as in the app; the colour says it, so no + or - sign. */
+.num.in, .row .v.in, .day .in { color: var(--in); }
+.num.out, .row .v.out, .day .out { color: var(--out); }
+.day .sums span + span { margin-left: 14px; }
+.seg button.on[data-kind="expense"] { color: var(--out); border-bottom-color: var(--out); }
+.seg button.on[data-kind="income"] { color: var(--in); border-bottom-color: var(--in); }
 .head { display: grid; grid-template-columns: 120px minmax(140px, 1fr) 110px 140px 100px; gap: 14px; padding: 0 12px 6px; font-size: 12px; color: var(--fg3); }
 /* A narrower window drops the place, then the account, before the note gets squeezed. */
 @media (max-width: 1240px) { .row, .head { grid-template-columns: 110px minmax(140px, 1fr) 100px 100px; } .row .p, .head .hp { display: none; } }
@@ -91,12 +97,13 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
 <section class="login" id="login">
   <div class="mark"><svg width="34" height="34" viewBox="0 0 24 24" fill="#ececee" aria-hidden="true"><path d="M12 8.6c-4.9 0-8 4.4-8 8.1 0 2.4 1.7 3.8 4.2 3.8h7.6c2.5 0 4.2-1.4 4.2-3.8 0-3.7-3.1-8.1-8-8.1z"/><path d="M8.7 3.6c1.2.4 2.2 1.2 3.3 2.4 1.1-1.2 2.1-2 3.3-2.4.5 1.4-.1 2.7-1.1 3.5h-4.4c-1-.8-1.6-2.1-1.1-3.5z"/></svg></div>
   <h1>Potli</h1>
-  <p>Type the code shown on your phone</p>
+  <p>Type the code shown on your phone. Capital and small letters count.</p>
   <form class="code" id="codeForm" autocomplete="off">
-    <input id="c0" inputmode="numeric" aria-label="First digit" autofocus>
-    <input id="c1" inputmode="numeric" aria-label="Second digit">
-    <input id="c2" inputmode="numeric" aria-label="Third digit">
-    <input id="c3" inputmode="numeric" aria-label="Fourth digit">
+    <input id="c0" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="First letter" autofocus>
+    <input id="c1" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Second letter">
+    <input id="c2" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Third letter">
+    <input id="c3" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Fourth letter">
+    <input id="c4" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Fifth letter">
   </form>
   <div class="err" id="loginErr" role="alert"></div>
 </section>
@@ -113,8 +120,8 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
   </header>
 
   <div class="figs">
-    <div><span>Income</span><b class="num" id="fIn">0</b></div>
-    <div><span>Expenses</span><b class="num" id="fOut">0</b></div>
+    <div><span>Income</span><b class="num in" id="fIn">0</b></div>
+    <div><span>Expenses</span><b class="num out" id="fOut">0</b></div>
     <div><span>Left</span><b class="num" id="fLeft">0</b></div>
   </div>
 
@@ -149,7 +156,7 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
         <h2>Accounts</h2>
         <div id="accounts"></div>
       </div>
-      <p class="note">Changes are saved on the phone. Keep Potli open there.</p>
+      <p class="note">Changes are saved on the phone, even with Potli closed there.</p>
     </aside>
   </div>
 </div>
@@ -185,22 +192,23 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
   }
 
   // ---------------------------------------------------------------- sign in
-  var boxes = [0, 1, 2, 3].map(function (i) { return $('c' + i); });
+  var boxes = [0, 1, 2, 3, 4].map(function (i) { return $('c' + i); });
   function showLogin() { $('app').hidden = true; $('login').hidden = false; boxes.forEach(function (b) { b.value = ''; }); boxes[0].focus(); }
   function showApp() { $('login').hidden = true; $('app').hidden = false; }
   boxes.forEach(function (b, i) {
     b.addEventListener('input', function () {
-      var digits = b.value.replace(/\D/g, '');
-      if (digits.length > 1) {
+      // Letters only, and their case as typed: capital and small letters count.
+      var letters = b.value.replace(/[^A-Za-z]/g, '');
+      if (letters.length > 1) {
         // Pasted, or typed faster than the focus moved: spread over the boxes.
-        for (var k = 0; k < digits.length && i + k < 4; k++) boxes[i + k].value = digits[k];
-        boxes[Math.min(i + digits.length, 3)].focus();
+        for (var k = 0; k < letters.length && i + k < 5; k++) boxes[i + k].value = letters[k];
+        boxes[Math.min(i + letters.length, 4)].focus();
       } else {
-        b.value = digits;
-        if (digits && i < 3) boxes[i + 1].focus();
+        b.value = letters;
+        if (letters && i < 4) boxes[i + 1].focus();
       }
       var code = boxes.map(function (x) { return x.value; }).join('');
-      if (code.length === 4) {
+      if (code.length === 5) {
         api('POST', '/api/login', { code: code }).then(load).catch(function (e) {
           $('loginErr').textContent = e.message;
           boxes.forEach(function (x) { x.value = ''; });
@@ -262,7 +270,8 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
     });
     $('fIn').textContent = rupees(inc);
     $('fOut').textContent = rupees(out);
-    $('fLeft').textContent = (inc - out < 0 ? '−' : '') + rupees(inc - out);
+    $('fLeft').textContent = rupees(inc - out);
+    $('fLeft').className = 'num' + (inc - out < 0 ? ' out' : '');
 
     var shown = inP.filter(function (t) {
       if (!q) return true;
@@ -281,7 +290,10 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
         shown.forEach(function (x) { if (x.date !== day || x.adjust) return; if (x.kind === 'income') dIn += x.amount; else if (x.kind === 'expense') dOut += share(x); });
         var h = el('div', 'day');
         h.appendChild(el('span', '', dayLabel(day)));
-        h.appendChild(el('span', 'num', [dOut ? '−' + rupees(dOut) : '', dIn ? '+' + rupees(dIn) : ''].filter(Boolean).join('   ')));
+        var sums = el('span', 'num sums');
+        if (dOut) sums.appendChild(el('span', 'out', rupees(dOut)));
+        if (dIn) sums.appendChild(el('span', 'in', rupees(dIn)));
+        h.appendChild(sums);
         list.appendChild(h);
       }
       var r = el('div', 'row' + (editing === t.id ? ' on' : ''));
@@ -291,8 +303,10 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
       r.appendChild(el('span', 'n', t.kind === 'transfer' ? acctName(t.account) + ' → ' + acctName(t.to) + (t.note ? ' · ' + t.note : '') : t.note));
       r.appendChild(el('span', 'a', acctName(t.account)));
       r.appendChild(el('span', 'p', t.place && t.place.name ? t.place.name.split(',')[0] : ''));
-      var sign = t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : '';
-      r.appendChild(el('span', 'v num' + (t.kind === 'transfer' || t.adjust ? ' mut' : ''), sign + rupees(t.kind === 'expense' ? share(t) : t.amount)));
+      // A grey adjustment keeps its sign: there the colour does not say which way it went.
+      var sign = t.adjust ? (t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : '') : '';
+      var tone = t.kind === 'transfer' || t.adjust ? ' mut' : t.kind === 'income' ? ' in' : ' out';
+      r.appendChild(el('span', 'v num' + tone, sign + rupees(t.kind === 'expense' ? share(t) : t.amount)));
       r.addEventListener('click', function () { startEdit(t); });
       r.addEventListener('keydown', function (e) { if (e.key === 'Enter') startEdit(t); });
       list.appendChild(r);
@@ -310,7 +324,7 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
       });
       var row = el('div', 'acc');
       row.appendChild(el('span', '', a.name));
-      row.appendChild(el('span', 'num', (bal < 0 ? '−' : '') + rupees(bal)));
+      row.appendChild(el('span', 'num' + (bal < 0 ? ' out' : ''), rupees(bal)));
       acc.appendChild(row);
     });
     fillSelects();

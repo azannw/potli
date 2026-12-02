@@ -21,7 +21,7 @@ import {
   sortTxns,
   totals,
 } from '../src/book/calc';
-import { evalExpr, pressKey, showExpr, type Key } from '../src/book/keypad';
+import { dividesByZero, evalExpr, pressKey, showExpr, toKeys, type Key } from '../src/book/keypad';
 import type { Account, Repeat, Txn } from '../src/book/model';
 import { plain } from '../src/money';
 
@@ -563,6 +563,67 @@ describe('keypad', () => {
     expect(showExpr('5+')).toBe('5 + ');
     expect(showExpr('1000-0.5')).toBe('1,000 − 0.5');
     expect(showExpr('1234567.8+0')).toBe('1,234,567.8 + 0');
+  });
+
+  test('calculator: times and divide come before plus and minus', () => {
+    expect(evalExpr('100+50*2')).toBe(20000);
+    expect(evalExpr('100-50/2')).toBe(7500);
+    expect(evalExpr('10/3*3')).toBe(1000);
+    expect(evalExpr('10/3')).toBe(333);
+    expect(evalExpr('2/3')).toBe(67);
+    expect(evalExpr('12.5*4')).toBe(5000);
+    expect(evalExpr('5*')).toBe(500);
+    expect(evalExpr('999999999*2')).toBeNull();
+  });
+
+  test('calculator: a division by zero has no answer, and says so', () => {
+    expect(evalExpr('5/0')).toBeNull();
+    expect(dividesByZero('5/0')).toBe(true);
+    expect(dividesByZero('5/0.')).toBe(true);
+    expect(dividesByZero('5/0+1')).toBe(true);
+    expect(dividesByZero('5/0.5')).toBe(false);
+    expect(dividesByZero('5/10+1')).toBe(false);
+    expect(dividesByZero('50')).toBe(false);
+  });
+
+  test('calculator: =, AC, 00 and a result below zero', () => {
+    const keys = (...ks: Key[]) => ks.reduce((e, k) => pressKey(e, k), '');
+    expect(keys('1', '2', '0', '0', '+', '3', '5', '0', '=')).toBe('1550');
+    expect(keys('1', '0', '/', '4', '=')).toBe('2.5');
+    expect(keys('5', '-', '8', '=')).toBe('-3');
+    expect(keys('5', '-', '8', '=', 'del')).toBe('');
+    expect(keys('5', '-', '8', '=', '+', '1', '=')).toBe('-2');
+    expect(keys('5', '00')).toBe('500');
+    expect(keys('00')).toBe('0');
+    expect(keys('5', '.', '00')).toBe('5.00');
+    expect(keys('5', '+', '3', 'ac')).toBe('');
+    expect(keys('5', '/', '0', '=')).toBe('5/0');
+    expect(keys('=')).toBe('');
+    expect(showExpr('-3+2*4/2')).toBe('−3 + 2 × 4 ÷ 2');
+    expect(toKeys(155000)).toBe('1550');
+    expect(toKeys(1250)).toBe('12.5');
+    expect(toKeys(1205)).toBe('12.05');
+    expect(toKeys(-5)).toBe('-0.05');
+    expect(toKeys(0)).toBe('0');
+  });
+
+  test('random typing with every calculator key never makes something it cannot read', () => {
+    const r = rng(7);
+    const keys: Key[] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '.', '+', '-', '*', '/', 'del', 'ac', '='];
+    const operand = /^(0|[1-9]\d{0,8})(\.\d{0,2})?$/;
+    const bad: string[] = [];
+    for (let i = 0; i < 4000; i++) {
+      let e = '';
+      const len = 1 + Math.floor(r() * 30);
+      for (let k = 0; k < len; k++) {
+        e = pressKey(e, keys[Math.floor(r() * keys.length)]);
+        if (e !== '' && evalExpr(e) === null && !dividesByZero(e)) bad.push(`unreadable ${e}`);
+        if (/^[+*/]/.test(e) || e === '-' || /[+\-*/]{2}/.test(e)) bad.push(`bad operators ${e}`);
+        for (const p of e.replace(/^-/, '').split(/[+\-*/]/)) if (p !== '' && !operand.test(p)) bad.push(`bad number ${p} in ${e}`);
+        if (/NaN|undefined|Infinity/.test(showExpr(e))) bad.push(`display ${e}`);
+      }
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
   });
 });
 

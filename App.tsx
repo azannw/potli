@@ -39,6 +39,8 @@ import Settle from './src/screens/Settle';
 import Pay from './src/screens/Pay';
 import Check from './src/screens/Check';
 import Pc from './src/screens/Pc';
+import About from './src/screens/About';
+import { answerComputer } from './src/pc';
 
 const Nav = createNativeStackNavigator<Stack>();
 const nav = createNavigationContainerRef<Stack>();
@@ -74,6 +76,8 @@ function routeUrl(url: string | null) {
     return;
   }
   if (url === 'hisaab://search' && cur?.name !== 'Search') nav.navigate('Search');
+  // PC Manager's notification.
+  if (url === 'hisaab://pc' && cur?.name !== 'Pc') nav.navigate('Pc');
 }
 
 function openGroup(gid?: string, name?: string) {
@@ -90,7 +94,11 @@ function openGroup(gid?: string, name?: string) {
  */
 async function openGroupsLink() {
   const s = getBook().settings;
-  const target = s.groupsList ? null : groupTarget(await myGroups(), s.lastGroup);
+  // The group you opened last goes straight in, with no wait for sign-in or the
+  // internet. Asking the server first found no groups at all on a cold start,
+  // before sign-in had come back, and fell through to the list. A group you have
+  // since left says so on its own page.
+  const target = s.groupsList ? null : s.lastGroup ? { id: s.lastGroup, name: '' } : groupTarget(await myGroups());
   if (!nav.isReady()) return;
   const cur = nav.getCurrentRoute();
   if (!target) {
@@ -201,6 +209,9 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
     );
   }
 }
+
+// PC Manager answers the computer from here on, whichever screen is open, or none.
+answerComputer();
 
 export default function App() {
   const ids = useUid();
@@ -328,6 +339,7 @@ export default function App() {
                 <Nav.Screen name="Pay" component={Pay} options={{ animation: 'slide_from_bottom' }} />
                 <Nav.Screen name="Check" component={Check} />
                 <Nav.Screen name="Pc" component={Pc} />
+                <Nav.Screen name="About" component={About} />
               </Nav.Navigator>
             </NavigationContainer>
             <ToastHost />

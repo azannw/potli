@@ -90,7 +90,7 @@ export default function Account({ navigation, route }: Props<'Account'>) {
     <View>
       <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
         <T v="label">{isCard && bal < 0 ? 'Owed on the card' : 'Balance'}</T>
-        <Big value={money(isCard && bal < 0 ? -bal : bal)} />
+        <Big value={money(Math.abs(bal))} style={bal < 0 ? { color: C.expense } : undefined} />
       </View>
       <View style={{ paddingHorizontal: 16, paddingTop: 14 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width - 32)}>
         {!hide ? <Line values={line} width={width} height={92} /> : <View style={{ height: 92 }} />}
@@ -135,7 +135,22 @@ export default function Account({ navigation, route }: Props<'Account'>) {
         renderSectionHeader={({ section }) => (
           <Head
             left={section.title}
-            right={hide ? undefined : [section.inSum ? `+${plain(section.inSum)}` : '', section.outSum ? `${MINUS}${plain(section.outSum)}` : ''].filter(Boolean).join(' · ')}
+            right={
+              hide || (!section.inSum && !section.outSum) ? undefined : (
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  {section.inSum ? (
+                    <T v="label" lines={1} style={{ color: C.income }}>
+                      {plain(section.inSum)}
+                    </T>
+                  ) : null}
+                  {section.outSum ? (
+                    <T v="label" lines={1} style={{ color: C.expense }}>
+                      {plain(section.outSum)}
+                    </T>
+                  ) : null}
+                </View>
+              )
+            }
             style={{ backgroundColor: C.bg }}
           />
         )}

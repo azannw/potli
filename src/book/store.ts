@@ -20,6 +20,7 @@ import {
 } from './model';
 import { daysIn, dueRepeats, today } from './calc';
 import { applyCaptures, cleanLearned, cleanSeen, learnFrom, parseQueue, type Seen } from './capture';
+import { importMm, type MmData } from './mm';
 
 export interface NativeApi {
   load(name: string): Promise<string | null>;
@@ -45,10 +46,34 @@ export interface NativeApi {
   placeNow?(): Promise<Place | null>;
   placeName?(lat: number, lng: number): Promise<string | null>;
   locationAccess?(): Promise<'none' | 'foreground' | 'always'>;
-  /** PC Manager: starts the server (rejects with code "wifi" off Wi-Fi). */
-  pcStart?(): Promise<{ ip: string; port: number; code: string }>;
+  /** PC Manager: turns it on, or answers with the session already on (rejects with code "wifi" off Wi-Fi). */
+  pcStart?(): Promise<PcState>;
   pcStop?(): void;
+  pcStatus?(): Promise<PcState>;
   pcReply?(id: number, status: number, body: string): void;
+  /** Import from Money Manager: its backup read as JSON (src/book/mm.ts), null when none was picked. Rejects "not-mm". */
+  openMmBackup?(): Promise<string | null>;
+  /** A light tick under the finger, like the keyboard's. */
+  tick?(): void;
+  textSize?(): Promise<number>;
+  /** A photo from the camera or the gallery, saved small in the app's storage: its path, or null. */
+  pickPhoto?(from: 'camera' | 'gallery'): Promise<string | null>;
+  deletePhoto?(path: string): void;
+  /** The app's version name and build number. */
+  version?: string;
+  build?: number;
+  setTextSize?(scale: number): void;
+}
+
+/** PC Manager as the phone sees it. `off` says why it last turned itself off. */
+export interface PcState {
+  on: boolean;
+  ip?: string;
+  port?: number;
+  code?: string;
+  /** The browser signed in now, as "Chrome on Windows". */
+  client?: string;
+  off?: 'idle' | 'wifi' | 'codes' | 'closed';
 }
 
 export const Native: NativeApi | undefined = NativeModules.Hisaab;
@@ -119,6 +144,10 @@ function cleanTxn(t: any, accounts: Set<string>): Txn | null {
     note: str(t.note, 200),
     created: typeof t.created === 'number' ? t.created : 0,
   };
+  const desc = str(t.desc, 2000).trim();
+  if (desc) out.desc = desc;
+  // Only a photo Potli saved itself: a file in its own photos folder.
+  if (typeof t.photo === 'string' && /^\/[\w./-]+\/photos\/p\d+\.jpg$/.test(t.photo)) out.photo = t.photo;
   if (t.kind === 'transfer') out.to = t.to;
   else if (isId(t.cat)) out.cat = t.cat;
   if (t.adjust === true) out.adjust = true;
@@ -232,6 +261,7 @@ export function cleanBook(raw: any): Book | null {
     ...(isId(rs.lastGroup) ? { lastGroup: rs.lastGroup } : {}),
     ...(rs.groupsList === true ? { groupsList: true } : {}),
     ...(rs.capture === true ? { capture: true } : {}),
+    ...(rs.captureManual === true ? { captureManual: true } : {}),
     ...(rs.place === true ? { place: true } : {}),
   };
   const captureAccounts = cleanLearned(rs.captureAccounts, 64);
@@ -254,25 +284,31 @@ export function cleanBook(raw: any): Book | null {
 
 // ---------------------------------------------------------------- saving
 
-let saving = false;
 let dirty = false;
+// The write running now, if any: a change made during it is written by the same loop.
+let flushing: Promise<void> | null = null;
 // Set when book.json exists but could not be read: nothing is written then, so
 // the file on disk is never replaced by an empty book.
 let loadFailed = false;
 export const didLoadFail = () => loadFailed;
 
-async function flush() {
-  if (!Native || loadFailed) return;
-  saving = true;
-  while (dirty) {
-    dirty = false;
-    try {
-      await Native.save(FILE, JSON.stringify(book));
-    } catch {
-      // Disk full or similar: try again with the next change.
+function flush(): Promise<void> {
+  const native = Native;
+  if (!native || loadFailed) return Promise.resolve();
+  if (flushing) return flushing;
+  flushing = (async () => {
+    while (dirty) {
+      dirty = false;
+      try {
+        await native.save(FILE, JSON.stringify(book));
+      } catch {
+        // Disk full or similar: try again with the next change.
+      }
     }
-  }
-  saving = false;
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -284,19 +320,24 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
  */
 function persist() {
   dirty = true;
-  if (saveTimer || saving) return;
+  if (saveTimer || flushing) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flush();
   }, 150);
 }
 
-function saveNow() {
+/**
+ * Writes now, without the moment's wait, and resolves once it is on disk. For
+ * leaving the app, and for a change from the computer: with Potli in the
+ * background Android holds the app's timers until it is opened again.
+ */
+export function saveNow(): Promise<void> {
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (dirty && !saving) flush();
+  return dirty || flushing ? flush() : Promise.resolve();
 }
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -423,6 +464,7 @@ const setCapture = (captures: Seen[] | undefined, id: string | undefined, patch:
 
 export function deleteTxn(id: string): Txn | null {
   const t = book.txns.find((x) => x.id === id) ?? null;
+  if (t?.photo) Native?.deletePhoto?.(t.photo);
   // Its notification stays known (so its twin is not added again), as one you turned down.
   if (t) commit({ ...book, txns: book.txns.filter((x) => x.id !== id), captures: setCapture(book.captures, t.auto, { state: 'dismissed' }) });
   return t;
@@ -516,6 +558,16 @@ export function resolveCapture(id: string, t: Txn) {
     settings: learnFrom(book.settings, seen, t),
     txns: book.txns.map((x) => (x.id === t.id ? { ...x, auto: id } : x)),
   });
+}
+
+/** Adds a Money Manager backup's accounts, categories and entries, and saves at once. */
+export async function importMoneyManager(data: MmData) {
+  const out = importMm(book, data, Date.now());
+  if (out.entries || out.accounts || out.cats) {
+    commit(out.book);
+    await saveNow();
+  }
+  return out;
 }
 
 /** Not money, or not yours: it leaves the check list (and still stops its twin). */

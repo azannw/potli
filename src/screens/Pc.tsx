@@ -1,76 +1,67 @@
-import React, { useEffect, useState } from 'react';
-import { DeviceEventEmitter, ScrollView, View } from 'react-native';
+import React, { useState } from 'react';
+import { ScrollView, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
 import { Button, Footer, Icon, Nav, Screen, T, toast } from '../ui';
 import { Native } from '../book/store';
-import { browserName, listenPc } from '../pc';
+import { usePc } from '../pc';
 import type { Props } from '../nav';
 
-type Info = { ip: string; port: number; code: string };
+const OFF_WHY: Record<string, string> = {
+  idle: 'It turned off because no computer used it for 20 minutes.',
+  wifi: 'It turned off because the phone left the Wi-Fi it was on.',
+  codes: 'It turned off because a wrong code was typed 15 times.',
+  closed: 'It turned off because Potli was closed.',
+};
+
+/** "capital A, small b, ..." for a screen reader: the case is half the code. */
+const spell = (code: string) => code.split('').map((c) => `${c === c.toUpperCase() ? 'capital' : 'small'} ${c}`).join(', ');
 
 /**
- * PC Manager: while this screen is open, a computer on the same Wi-Fi can see
- * and change entries in a browser, after typing the code shown here. Leaving
- * the screen stops it.
+ * PC Manager: a computer on the same Wi-Fi sees and changes entries in a
+ * browser, after typing the code shown here. Once on, it keeps working with
+ * Potli closed and the screen off, until it is turned off here or from its
+ * notification, or turns itself off (20 minutes unused, another Wi-Fi, too
+ * many wrong codes).
  */
 export default function Pc({ navigation }: Props<'Pc'>) {
-  const [info, setInfo] = useState<Info | null>(null);
+  const st = usePc();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'wifi' | 'other' | null>(null);
-  const [client, setClient] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    let live = true;
+  const turnOn = () => {
+    if (!Native?.pcStart) return;
+    setBusy(true);
     setError(null);
-    const stopAnswering = listenPc();
-    const onCode = DeviceEventEmitter.addListener('pcCode', (code: string) => {
-      setInfo((i) => (i ? { ...i, code } : i));
-      toast('A wrong code was typed 5 times. Use the new code.');
-    });
-    const onClient = DeviceEventEmitter.addListener('pcClient', (ua: string) => setClient(browserName(ua)));
-    Native?.pcStart?.()
-      .then((i) => live && setInfo(i))
-      .catch((e) => live && setError(e?.code === 'wifi' ? 'wifi' : 'other'));
-    return () => {
-      live = false;
-      stopAnswering();
-      onCode.remove();
-      onClient.remove();
-      Native?.pcStop?.();
-    };
-  }, [attempt]);
+    Native.pcStart()
+      .catch((e) => setError(e?.code === 'wifi' ? 'wifi' : 'other'))
+      .finally(() => setBusy(false));
+  };
 
-  const address = info ? `http://${info.ip}:${info.port}` : '';
+  const on = !!st?.on && !!st.code;
+  const address = on ? `${st.ip}:${st.port}` : '';
 
   return (
     <Screen>
       <Nav back={() => navigation.goBack()} title="PC Manager" />
       <ScrollView contentContainerStyle={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 20, paddingBottom: 24, gap: 12 }}>
-        <View style={{ width: 72, height: 72, borderRadius: 24, backgroundColor: C.s1, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="monitor" size={34} color={C.fg} stroke={1.6} />
+        <View style={{ width: 72, height: 72, borderRadius: 24, backgroundColor: on ? C.fg : C.s1, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="monitor" size={34} color={on ? C.on : C.fg} stroke={1.6} />
         </View>
-        {error ? (
-          <>
-            <T style={{ fontFamily: F.semibold, fontSize: 18, marginTop: 6 }}>{error === 'wifi' ? 'Connect to Wi-Fi first' : 'PC Manager did not start'}</T>
-            <T v="sub" style={{ textAlign: 'center', lineHeight: 19, maxWidth: 300 }}>
-              {error === 'wifi' ? 'The phone and the computer must be on the same Wi-Fi.' : 'Close this screen and open it again.'}
-            </T>
-          </>
-        ) : info ? (
+        {on ? (
           <>
             <T v="sub" style={{ marginTop: 6 }}>
               On your computer, open this in a browser
             </T>
             <T selectable style={{ fontFamily: F.semibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, textAlign: 'center' }}>
-              {address.replace('http://', '')}
+              {address}
             </T>
             <Button
               label="Copy address"
               icon="copy"
               kind="sec"
               onPress={() => {
-                Clipboard.setString(address);
+                Clipboard.setString(`http://${address}`);
                 toast('Address copied');
               }}
               style={{ paddingHorizontal: 20 }}
@@ -78,34 +69,44 @@ export default function Pc({ navigation }: Props<'Pc'>) {
             <T v="sub" style={{ marginTop: 14 }}>
               Then type this code
             </T>
-            <View style={{ flexDirection: 'row', gap: 8 }} accessible accessibilityLabel={`Code ${info.code.split('').join(' ')}`}>
-              {info.code.split('').map((d, i) => (
+            <View style={{ flexDirection: 'row', gap: 8 }} accessible accessibilityLabel={`Code: ${spell(st.code!)}`}>
+              {st.code!.split('').map((ch, i) => (
                 <View key={i} style={{ width: 50, height: 58, borderRadius: 13, backgroundColor: C.s1, alignItems: 'center', justifyContent: 'center' }}>
-                  <T style={{ fontFamily: F.semibold, fontSize: 28, lineHeight: 34 }}>{d}</T>
+                  <T style={{ fontFamily: F.semibold, fontSize: 28, lineHeight: 34 }}>{ch}</T>
                 </View>
               ))}
             </View>
-            {client ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <T v="label">Capital and small letters count</T>
+            {st.client ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
                 <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: C.fg }} />
-                <T style={{ color: C.fg2, fontSize: 15 }}>{client} is connected</T>
+                <T style={{ color: C.fg2, fontSize: 15 }}>{st.client} is connected</T>
               </View>
             ) : null}
-            <T v="label" style={{ textAlign: 'center', lineHeight: 17, maxWidth: 300, marginTop: 10 }}>
-              Same Wi-Fi only. Without the code nobody else on it can open Potli. It stops when you leave this screen.
+            <T v="label" style={{ textAlign: 'center', lineHeight: 17, maxWidth: 310, marginTop: 10 }}>
+              It keeps working with Potli closed and the screen off. It turns itself off after 20 minutes with no computer, when the phone leaves this Wi-Fi, or after 15 wrong codes.
             </T>
           </>
         ) : (
-          <T v="sub" style={{ marginTop: 6 }}>
-            Starting
-          </T>
+          <>
+            <T style={{ fontFamily: F.semibold, fontSize: 18, marginTop: 6 }}>{error === 'wifi' ? 'Connect to Wi-Fi first' : 'PC Manager is off'}</T>
+            <T v="sub" style={{ textAlign: 'center', lineHeight: 19, maxWidth: 310 }}>
+              {error === 'wifi'
+                ? 'The phone and the computer must be on the same Wi-Fi.'
+                : error === 'other'
+                  ? 'It did not start. Try again.'
+                  : st?.off
+                    ? OFF_WHY[st.off]
+                    : 'Turn it on to see and change your entries in a browser, on a computer on the same Wi-Fi.'}
+            </T>
+          </>
         )}
       </ScrollView>
       <Footer>
-        {error ? (
-          <Button label="Try again" onPress={() => setAttempt((a) => a + 1)} style={{ flex: 1 }} />
+        {on ? (
+          <Button label="Turn off" kind="sec" onPress={() => Native?.pcStop?.()} style={{ flex: 1 }} />
         ) : (
-          <Button label="Stop" kind="sec" onPress={() => navigation.goBack()} style={{ flex: 1 }} />
+          <Button label={busy ? 'Turning on' : 'Turn on'} disabled={busy} onPress={turnOn} style={{ flex: 1 }} />
         )}
       </Footer>
     </Screen>

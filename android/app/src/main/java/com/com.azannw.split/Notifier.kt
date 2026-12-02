@@ -28,6 +28,7 @@ object Notifier {
   const val CH_QUICK = "quickadd"
   const val CH_DAILY = "daily"
   const val CH_REMINDERS = "reminders"
+  const val CH_PC = "pc"
   private const val ID_QUICK = 71
   private const val ID_DAILY = 72
   const val ACTION_DAILY = "com.azannw.split.DAILY"
@@ -47,6 +48,12 @@ object Notifier {
     nm.createNotificationChannel(
       NotificationChannel(CH_DAILY, "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT).apply {
         description = "A reminder to add the day's entries"
+      },
+    )
+    nm.createNotificationChannel(
+      NotificationChannel(CH_PC, "PC Manager", NotificationManager.IMPORTANCE_LOW).apply {
+        setShowBadge(false)
+        description = "Shows while a computer on your Wi-Fi can open Potli"
       },
     )
   }

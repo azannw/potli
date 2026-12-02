@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F } from '../theme';
 import { Icon, IconName, Tap } from '../ui';
 import type { Props, TabKey } from '../nav';
+import { getBook } from '../book/store';
 import ActivityTab from './tabs/Activity';
 import StatsTab from './tabs/Stats';
 import AccountsTab from './tabs/Accounts';
@@ -50,6 +51,15 @@ export default function Main({ navigation, route }: Props<'Main'>) {
     });
     return () => sub.remove();
   }, [tab, navigation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Groups goes straight into the group you were in last (More can change that);
+  // Back from it shows them all, and a second tap on Groups stays on that list.
+  const openGroups = () => {
+    const s = getBook().settings;
+    const into = !s.groupsList && s.lastGroup && tab !== 'groups';
+    go('groups');
+    if (into) navigation.navigate('Group', { gid: s.lastGroup! });
+  };
 
   const render = (k: TabKey) => {
     switch (k) {
@@ -101,7 +111,7 @@ export default function Main({ navigation, route }: Props<'Main'>) {
         {TABS.map((t) => {
           const on = t.key === tab;
           return (
-            <Tap key={t.key} onPress={() => go(t.key)} role="tab" selected={on} a11y={t.label} scale={0.9} style={styles.item}>
+            <Tap key={t.key} onPress={() => (t.key === 'groups' ? openGroups() : go(t.key))} role="tab" selected={on} a11y={t.label} scale={0.9} style={styles.item}>
               <View style={styles.icon}>
                 <Icon name={t.icon} size={22} color={on ? C.fg : C.fg3} stroke={on ? 1.9 : 1.7} />
               </View>

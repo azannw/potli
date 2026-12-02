@@ -58,6 +58,19 @@ export function plain(paisa: number): string {
 
 export const rs = (paisa: number) => `Rs ${plain(paisa)}`;
 
+/** Money in a list, as Money Manager writes it: "Rs. 2,500.00", always with the paisa. */
+export function rsx(paisa: number): string {
+  const abs = Math.abs(paisa);
+  return `Rs. ${paisa < 0 ? '−' : ''}${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** "5:40 pm" */
+export function clock(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getHours();
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+
 /** Live formatting for an amount field: "12500.5" -> "12,500.5" while typing. */
 export function typingAmount(text: string): string {
   const clean = text.replace(/[^0-9.]/g, '');

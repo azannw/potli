@@ -5,19 +5,19 @@ import { C } from '../../theme';
 import { Box, Item, Nav, Row, Screen, T } from '../../ui';
 import { Group, useGroups } from '../../data';
 import { useUidCtx } from '../../uid';
-import { useFmt, MINUS } from '../../parts';
+import { useFmt } from '../../parts';
 import { useMyGroupBalance } from './Accounts';
 import type { Stack } from '../../nav';
 
 function GroupRow({ group, onPress, last }: { group: Group; onPress: () => void; last: boolean }) {
   const v = useMyGroupBalance(group);
-  const { f, hide } = useFmt();
+  const { f } = useFmt();
   const people = `${group.members.length} ${group.members.length === 1 ? 'person' : 'people'}`;
   return (
     <Row
       title={group.name}
       sub={`${people} · ${v > 0 ? 'you get back' : v < 0 ? 'you owe' : 'settled up'}`}
-      value={<T style={{ color: v === 0 ? C.fg3 : C.fg }}>{v === 0 ? '0' : hide ? f(v) : v < 0 ? `${MINUS}${f(-v)}` : f(v)}</T>}
+      value={<T style={{ color: v === 0 ? C.fg3 : v > 0 ? C.income : C.expense }}>{v === 0 ? '0' : f(Math.abs(v))}</T>}
       chevron
       onPress={onPress}
       last={last}

@@ -1,9 +1,12 @@
 // PC Manager, the app's side. PcServer.kt passes each request from the
 // computer here and waits for the answer, so every read and every change goes
 // through the book on the phone: the phone stays the only copy of the money.
+import { useEffect, useState } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import type { Book, Txn } from './book/model';
-import { addTxn, deleteTxn, getBook, Native, updateTxn, validTxn } from './book/store';
+import { addTxn, deleteTxn, getBook, isReady, Native, saveNow, updateTxn, validTxn, type PcState } from './book/store';
+
+export type { PcState };
 
 export interface PcRequest {
   rid: number;
@@ -84,22 +87,58 @@ export function answerPc(book: Book, req: PcRequest, check: (raw: unknown) => Tx
   return { status: 404, body: { error: 'Not found' } };
 }
 
-/** While the PC Manager screen is open: answer the computer. Returns the way to stop. */
-export function listenPc(): () => void {
-  const sub = DeviceEventEmitter.addListener('pcRequest', (req: PcRequest) => {
-    let out: PcAnswer;
-    try {
-      out = answerPc(getBook(), req, validTxn);
-      const a = out.action;
-      if (a?.type === 'add') addTxn(a.txn);
-      else if (a?.type === 'update') updateTxn(a.txn);
-      else if (a?.type === 'delete') deleteTxn(a.id);
-    } catch {
-      out = { status: 500, body: { error: 'Something went wrong on the phone' } };
-    }
-    Native?.pcReply?.(req.rid, out.status, JSON.stringify(out.body));
+let answering = false;
+
+/**
+ * Answers the computer for as long as the app runs, on screen or not. Called
+ * once when the app starts and never tied to a screen, so leaving the PC
+ * Manager screen, or Potli itself, does not stop it.
+ */
+export function answerComputer() {
+  if (answering) return;
+  answering = true;
+  DeviceEventEmitter.addListener('pcRequest', (req: PcRequest) => {
+    handle(req).catch(() => Native?.pcReply?.(req.rid, 500, JSON.stringify({ error: 'Something went wrong on the phone' })));
   });
-  return () => sub.remove();
+}
+
+async function handle(req: PcRequest) {
+  if (!isReady()) {
+    Native?.pcReply?.(req.rid, 503, JSON.stringify({ error: 'Potli is still opening your entries. Try again in a moment.' }));
+    return;
+  }
+  let out: PcAnswer;
+  try {
+    out = answerPc(getBook(), req, validTxn);
+    const a = out.action;
+    if (a) {
+      if (a.type === 'add') addTxn(a.txn);
+      else if (a.type === 'update') updateTxn(a.txn);
+      else deleteTxn(a.id);
+      // On disk before the computer hears it worked.
+      await saveNow();
+    }
+  } catch {
+    out = { status: 500, body: { error: 'Something went wrong on the phone' } };
+  }
+  Native?.pcReply?.(req.rid, out.status, JSON.stringify(out.body));
+}
+
+/** PC Manager's state, kept current while the screen that asks is open. */
+export function usePc(): PcState | null {
+  const [state, setState] = useState<PcState | null>(null);
+  useEffect(() => {
+    let live = true;
+    Native?.pcStatus?.()
+      .then((s) => live && setState(s))
+      .catch(() => {});
+    const sub = DeviceEventEmitter.addListener('pcState', (s: PcState) => setState(s));
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, []);
+  return state;
 }
 
 /** "Chrome on Windows" from a browser's user agent. */

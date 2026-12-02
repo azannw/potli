@@ -60,7 +60,12 @@ export interface Txn {
   /** Transfer only: the receiving account. */
   to?: string;
   cat?: string;
+  /** The one line that shows in the lists. */
   note: string;
+  /** Longer words about it, shown only when the entry is opened. */
+  desc?: string;
+  /** A photo (a receipt): its file in the app's own storage. */
+  photo?: string;
   /** ms, for the order within a day. */
   created: number;
   split?: SplitLink;
@@ -134,6 +139,8 @@ export interface Settings {
   groupsList?: boolean;
   /** Record entries from bank and wallet notifications. */
   capture?: boolean;
+  /** Recorded alerts wait in the list for a tap instead of being added by themselves. */
+  captureManual?: boolean;
   /** Save where I spend: the phone's location goes with each new entry. */
   place?: boolean;
   /** Learned: which account a bank's or wallet's notifications go to (source id -> account id). */

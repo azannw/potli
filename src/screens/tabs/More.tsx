@@ -3,10 +3,12 @@ import { Alert, AppState, PermissionsAndroid, Platform, Pressable, ScrollView, V
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C, F } from '../../theme';
 import { Box, Button, Choices, Item, Nav, Screen, Sheet, Switch, T, toast } from '../../ui';
-import { cleanBook, getBook, ingestCaptures, Native, replaceBook, setSettings, useBook } from '../../book/store';
+import { cleanBook, getBook, importMoneyManager, ingestCaptures, Native, replaceBook, saveNow, setSettings, useBook } from '../../book/store';
+import { importMm, type MmData } from '../../book/mm';
 import { buildXlsx } from '../../book/export';
 import { shortDate, sortTxns, today } from '../../book/calc';
 import type { Stack } from '../../nav';
+import { usePc } from '../../pc';
 
 const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
@@ -44,10 +46,24 @@ async function allowNotifications(): Promise<boolean> {
   return ok;
 }
 
+// Smaller suits a phone whose own text is already large; Money Manager's rows are about this size.
+const SIZES = [
+  { key: 0.9, label: 'Smaller' },
+  { key: 1, label: 'Default' },
+  { key: 1.1, label: 'Larger' },
+];
+
 export default function More({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
   const s = book.settings;
-  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups' | 'capture'>(null);
+  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups' | 'capture' | 'text'>(null);
+  // Text size lives on the phone, outside the book: it is read before anything else starts.
+  const [size, setSize] = useState(1);
+  useEffect(() => {
+    Native?.textSize?.().then(setSize).catch(() => {});
+  }, []);
+  const sizeName = SIZES.find((z) => Math.abs(z.key - size) < 0.01)?.label ?? 'Default';
+  const pc = usePc();
   // Sent to the phone settings for notification access: on return, turn it on if allowed.
   const askedAccess = useRef(false);
 
@@ -178,6 +194,55 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     );
   };
 
+  // Import from Money Manager: its backup's accounts, categories and entries are added, never replaced.
+  const fromMoneyManager = async () => {
+    if (!Native?.openMmBackup) return;
+    let text: string | null = null;
+    try {
+      text = await Native.openMmBackup();
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'not-mm') {
+        Alert.alert('Not a Money Manager backup', 'In Money Manager, make a backup file (More, then Backup). Then pick the .mmbak file here.');
+      } else toast('Could not open that file');
+      return;
+    }
+    if (!text) return;
+    let data: MmData;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      toast('Could not read that file');
+      return;
+    }
+    // A look first, without changing anything: what the backup would add.
+    const look = importMm(getBook(), data, Date.now());
+    if (!look.entries && !look.accounts && !look.cats) {
+      toast(look.again ? 'Already imported: nothing new in that backup' : 'Nothing to import in that backup');
+      return;
+    }
+    const more = [
+      look.again ? `${look.again} are here already.` : '',
+      look.foreign ? `${look.foreign} not in rupees are left out.` : '',
+      look.skipped ? `${look.skipped} could not be read.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    Alert.alert(
+      'Add from Money Manager?',
+      `${look.entries.toLocaleString('en-US')} ${look.entries === 1 ? 'entry' : 'entries'}, ${look.accounts} new ${look.accounts === 1 ? 'account' : 'accounts'} and ${look.cats} new ${look.cats === 1 ? 'category' : 'categories'}. Your entries here stay.${more ? ` ${more}` : ''}`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Add',
+          onPress: async () => {
+            const out = await importMoneyManager(data);
+            toast(`Added ${out.entries} ${out.entries === 1 ? 'entry' : 'entries'} from Money Manager`);
+          },
+        },
+      ],
+    );
+  };
+
   const exportXlsx = async () => {
     if (!getBook().txns.length) {
       toast('No entries to export yet');
@@ -217,14 +282,6 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             onPress={() => toggleQuick(!s.quickAdd)}
             right={<Switch on={s.quickAdd} onChange={toggleQuick} a11y="Quick add in notifications" />}
           />
-          {s.quickAdd ? (
-            <Item
-              label="Groups icon opens"
-              value={s.groupsList ? 'All groups' : 'Last group'}
-              chevron
-              onPress={() => setSheet('groups')}
-            />
-          ) : null}
           <Item label="Daily reminder" value={s.reminder ? timeLabel(s.remindAt) : 'Off'} chevron onPress={() => setSheet('reminder')} />
         </Box>
         <Box>
@@ -234,6 +291,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             onPress={() => toggleCapture(!s.capture)}
             right={<Switch on={!!s.capture} onChange={toggleCapture} a11y="Record from notifications" />}
           />
+          {s.capture ? (
+            <Item
+              label="Add them by themselves"
+              sub={s.captureManual ? 'Off: each one waits in your list with a dot' : 'On: added with a dot, for you to check later'}
+              onPress={() => setSettings({ captureManual: !s.captureManual })}
+              right={<Switch on={!s.captureManual} onChange={(v) => setSettings({ captureManual: !v })} a11y="Add alerts by themselves" />}
+            />
+          ) : null}
           <Item
             label="Save where I spend"
             sub="The place goes with each entry, on this phone only"
@@ -242,7 +307,13 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
           />
         </Box>
         <Box>
-          <Item label="PC Manager" sub="Use Potli on a computer over Wi-Fi" chevron onPress={() => navigation.navigate('Pc')} />
+          <Item
+            label="PC Manager"
+            sub="Use Potli on a computer over Wi-Fi"
+            value={pc?.on ? 'On' : 'Off'}
+            chevron
+            onPress={() => navigation.navigate('Pc')}
+          />
         </Box>
         <Box>
           <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />
@@ -251,15 +322,24 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             onPress={() => setSettings({ hide: !s.hide })}
             right={<Switch on={s.hide} onChange={(v) => setSettings({ hide: v })} a11y="Hide amounts" />}
           />
+          <Item label="Text size" value={sizeName} chevron onPress={() => setSheet('text')} />
+          <Item label="Groups opens" value={s.groupsList ? 'All groups' : 'Last group'} chevron onPress={() => setSheet('groups')} />
         </Box>
         {/* Actions, not pages: no chevrons. Restore replaces everything, so it comes last. */}
         <Box>
           <Item label="Back up" strong onPress={backup} />
           <Item label="Export to Excel" strong onPress={exportXlsx} />
+          <Item label="Import from Money Manager" strong onPress={fromMoneyManager} />
           <Item label="Restore from a backup" strong onPress={restore} />
         </Box>
         <T v="label" style={{ paddingHorizontal: 16, lineHeight: 18 }}>
           Accounts and entries stay on this phone. Only groups use the internet. Back up before you uninstall the app.
+        </T>
+        <Box>
+          <Item label="About" chevron onPress={() => navigation.navigate('About')} />
+        </Box>
+        <T v="label" style={{ textAlign: 'center' }}>
+          {`Potli${Native?.version ? ` ${Native.version}` : ''} · Made by Azan Waseem`}
         </T>
       </ScrollView>
 
@@ -314,7 +394,23 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         </View>
       </Sheet>
 
-      <Sheet open={sheet === 'groups'} onClose={() => setSheet(null)} title="Groups icon opens">
+      <Sheet open={sheet === 'text'} onClose={() => setSheet(null)} title="Text size">
+        <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          Potli opens again to change it.
+        </T>
+        <Choices
+          items={SIZES}
+          value={SIZES.find((z) => Math.abs(z.key - size) < 0.01)?.key ?? 1}
+          onPick={async (k) => {
+            setSheet(null);
+            if (Math.abs(k - size) < 0.01) return;
+            await saveNow();
+            Native?.setTextSize?.(k);
+          }}
+        />
+      </Sheet>
+
+      <Sheet open={sheet === 'groups'} onClose={() => setSheet(null)} title="Groups opens">
         <Choices
           items={[
             { key: 'last', label: 'Last group', sub: 'Or your only group' },

@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, Share, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { C } from '../theme';
 import { Big, Button, Empty, Fab, Figures, Head, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
 import { currentUid, registerDevice, useEntries, useGroup } from '../data';
-import { balances, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
-import { summaryText } from '../summary';
+import { balances, clock, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
 import { useFmt } from '../parts';
 import { getBook, rememberGroup } from '../book/store';
 import type { Props } from '../nav';
@@ -23,13 +22,16 @@ function Hold({ show, children }: { show: boolean; children: React.ReactNode }) 
   );
 }
 
+/** The time it was added, when it was added on its own day: "5:40 pm · ". */
+const at = (e: Entry) => (e.createdAt && isoDay(new Date(e.createdAt)) === e.date ? `${clock(e.createdAt)} · ` : '');
+
 export default function Group({ navigation, route }: Props<'Group'>) {
   const { gid } = route.params;
   const group = useGroup(gid);
   const { entries, loading } = useEntries(gid);
   const [tab, setTab] = useState<'balances' | 'expenses'>('balances');
   const uid = currentUid();
-  const { f, signed } = useFmt();
+  const { f, r } = useFmt();
   const title = route.params.name ?? group?.name;
   // Balances need the members and every entry: until both arrive, nothing is shown.
   const ready = !!group && !loading;
@@ -110,10 +112,6 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const myBal = me ? bal[me.id] ?? 0 : 0;
   const max = Math.max(1, ...members.map((m) => Math.abs(bal[m.id] ?? 0)));
   const ordered = [...members].sort((a, b) => (a.id === me?.id ? -1 : b.id === me?.id ? 1 : (bal[b.id] ?? 0) - (bal[a.id] ?? 0)));
-  const share = () => {
-    if (!group || !ready) return;
-    Share.share({ message: summaryText(group, entries) }).catch(() => {});
-  };
   // Your own split opens straight in Add, where your account and share change with it.
   const open = (e: Entry) => {
     if (e.type === 'payment') return navigation.navigate('Pay', { gid, id: e.id });
@@ -128,9 +126,10 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       keyExtractor={(m) => m.id}
       ListHeaderComponent={
         <Hold show={ready}>
-          <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+          {/* Your balance in the middle, the one figure this screen is about. */}
+          <View style={{ paddingHorizontal: 16, paddingTop: 22, paddingBottom: 10, alignItems: 'center' }}>
             <T v="label">{myBal > 0 ? 'You get back' : myBal < 0 ? 'You owe' : 'Settled up'}</T>
-            <Big value={f(Math.abs(myBal))} />
+            <Big value={f(Math.abs(myBal))} style={myBal > 0 ? { color: C.income } : myBal < 0 ? { color: C.expense } : undefined} />
           </View>
           <Label>Everyone</Label>
         </Hold>
@@ -149,7 +148,7 @@ export default function Group({ navigation, route }: Props<'Group'>) {
               <T lines={1} style={{ flex: 1, color: m.uid || m.id === me?.id ? C.fg : C.fg2 }}>
                 {m.id === me?.id ? 'You' : m.name}
               </T>
-              <T style={{ color: v === 0 ? C.fg3 : C.fg }}>{signed(v)}</T>
+              <T style={{ color: v === 0 ? C.fg3 : v > 0 ? C.income : C.expense }}>{r(Math.abs(v))}</T>
             </View>
             <SideBar value={v} max={max} />
           </View>
@@ -157,11 +156,9 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       }}
       ListFooterComponent={
         ready ? (
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 20 }}>
-            {transfers.length ? (
-              <Button label="Settle up" icon="xfer" onPress={() => navigation.navigate('Settle', { gid })} style={{ flex: 1 }} />
-            ) : null}
-            <Button label="Payment" icon="plus" kind="sec" onPress={() => navigation.navigate('Pay', { gid })} style={{ flex: 1 }} />
+          // One way to pay: Settle up, which also holds "Other payment". The + adds an expense.
+          <View style={{ paddingHorizontal: 16, paddingTop: 20 }}>
+            <Button label="Settle up" icon="xfer" kind={transfers.length ? 'pri' : 'sec'} onPress={() => navigation.navigate('Settle', { gid })} />
           </View>
         ) : undefined
       }
@@ -185,20 +182,20 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       }
       renderItem={({ item }) =>
         item.type === 'head' ? (
-          <Head left={dayLabel(item.date)} right={item.spent ? f(item.spent) : undefined} />
+          <Head left={dayLabel(item.date)} right={item.spent ? r(item.spent) : undefined} />
         ) : item.e.type === 'expense' ? (
           <Row
             title={item.e.title}
-            sub={`${name(item.e.paidBy)} paid${me && item.e.owed[me.id] ? ` · your part ${f(item.e.owed[me.id])}` : ''}`}
-            value={f(item.e.amount)}
+            sub={`${at(item.e)}${name(item.e.paidBy)} paid${me && item.e.owed[me.id] ? ` · your part ${r(item.e.owed[me.id])}` : ''}`}
+            value={r(item.e.amount)}
             onPress={() => open(item.e)}
             last={item.last}
           />
         ) : (
           <Row
             title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
-            sub={item.e.note || 'Payment'}
-            value={<T style={{ color: C.fg3 }}>{f(item.e.amount)}</T>}
+            sub={`${at(item.e)}${item.e.note || 'Payment'}`}
+            value={<T style={{ color: C.fg3 }}>{r(item.e.amount)}</T>}
             muted
             onPress={() => open(item.e)}
             last={item.last}
@@ -216,7 +213,6 @@ export default function Group({ navigation, route }: Props<'Group'>) {
         back={() => navigation.goBack()}
         title={title}
         right={[
-          { icon: 'share', a11y: 'Share a summary', onPress: share },
           { icon: 'uplus', a11y: 'Invite people', onPress: () => navigation.navigate('Invite', { gid }) },
         ]}
       />

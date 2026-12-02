@@ -342,12 +342,17 @@ export function Tabs<K extends string>({
   value,
   onChange,
   style,
+  tint,
 }: {
   tabs: Array<{ key: K; label: string }>;
   value: K;
   onChange: (k: K) => void;
   style?: StyleProp<ViewStyle>;
+  /** Colour of the chosen tab and its line: Expense red, Income blue. */
+  tint?: string;
 }) {
+  // Each tab takes an equal share of the width with its name in the middle of it,
+  // so two tabs sit at a quarter and three quarters, never bunched on the left.
   return (
     <View style={[s.tabs, style]} accessibilityRole="tablist">
       {tabs.map((t) => {
@@ -358,12 +363,14 @@ export function Tabs<K extends string>({
             onPress={() => onChange(t.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            hitSlop={{ top: 6, bottom: 2, left: 8, right: 8 }}
+            hitSlop={{ top: 6, bottom: 2 }}
             style={({ pressed }) => [s.tab, pressed && !on && { opacity: 0.6 }]}>
-            <Text style={[s.tabText, on && s.tabOn]} maxFontSizeMultiplier={1.3}>
-              {t.label}
-            </Text>
-            {on ? <View style={s.tabBar} /> : null}
+            <View style={s.tabIn}>
+              <Text style={[s.tabText, on && s.tabOn, on && tint ? { color: tint } : null]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                {t.label}
+              </Text>
+              {on ? <View style={[s.tabBar, tint ? { backgroundColor: tint } : null]} /> : null}
+            </View>
           </Pressable>
         );
       })}
@@ -472,16 +479,20 @@ export function Row({
 }
 
 /** A day or section heading inside a list: label left, figure right, hairline under. */
-export function Head({ left, right, style }: { left: string; right?: string; style?: StyleProp<ViewStyle> }) {
+export function Head({ left, right, style }: { left: string; right?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[s.head, style]}>
       <T v="label" style={{ color: C.fg2, fontFamily: F.medium }} lines={1}>
         {left}
       </T>
       {right ? (
-        <T v="label" lines={1}>
-          {right}
-        </T>
+        typeof right === 'string' ? (
+          <T v="label" lines={1}>
+            {right}
+          </T>
+        ) : (
+          right
+        )
       ) : null}
     </View>
   );
@@ -574,21 +585,23 @@ export function Item({
 }
 
 /** Three small figures in a row: Income, Expenses, Balance. */
-export function Figures({ items, style }: { items: Array<{ label: string; value: string }>; style?: StyleProp<ViewStyle> }) {
+export function Figures({ items, style }: { items: Array<{ label: string; value: string; color?: string }>; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[s.figs, style]}>
       {items.map((it) => (
-        <View key={it.label} style={{ flex: 1, gap: 3, minWidth: 0, alignItems: 'center' }}>
-          <T v="label" lines={1}>
-            {it.label}
-          </T>
-          <Text
-            style={[TEXT.fig, tnum, { fontSize: it.value.length <= 8 ? 17 : it.value.length <= 11 ? 15 : 13 }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}>
-            {it.value}
-          </Text>
-        </View>
+        <React.Fragment key={it.label}>
+          <View style={{ flex: 1, gap: 3, minWidth: 0, alignItems: 'center' }}>
+            <T v="label" lines={1}>
+              {it.label}
+            </T>
+            <Text
+              style={[TEXT.fig, tnum, { fontSize: it.value.length <= 8 ? 17 : it.value.length <= 11 ? 15 : 13 }, it.color ? { color: it.color } : null]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}>
+              {it.value}
+            </Text>
+          </View>
+        </React.Fragment>
       ))}
     </View>
   );
@@ -937,107 +950,6 @@ export function Choices<K extends string | number>({
   );
 }
 
-// ---------------------------------------------------------------- keypad
-
-export type { Key } from './book/keypad';
-import type { Key } from './book/keypad';
-
-function KeyBtn({
-  label,
-  onPress,
-  onLongPress,
-  op,
-  ok,
-  style,
-  a11y,
-  disabled,
-}: {
-  label: React.ReactNode;
-  onPress: () => void;
-  onLongPress?: () => void;
-  op?: boolean;
-  ok?: boolean;
-  style?: StyleProp<ViewStyle>;
-  a11y?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <Tap
-      onPress={onPress}
-      onLongPress={onLongPress}
-      delayLongPress={400}
-      disabled={disabled}
-      a11y={a11y}
-      scale={0.94}
-      style={[s.key, ok && { backgroundColor: C.fg }, disabled && ok && { opacity: 0.35 }, style]}
-      pressed={{ backgroundColor: ok ? '#cfd0d4' : C.line2 }}>
-      {typeof label === 'string' ? (
-        <Text
-          style={[s.keyText, op && { color: C.fg2, fontSize: 22 }, ok && { color: C.on, fontFamily: F.semibold, fontSize: 17 }]}
-          maxFontSizeMultiplier={1.15}>
-          {label}
-        </Text>
-      ) : (
-        label
-      )}
-    </Tap>
-  );
-}
-
-/** Digits, . and +/− on the left, backspace, + and a tall Save (a tick) on the right. */
-export function Keypad({
-  onKey,
-  onSave,
-  onSaveLong,
-  canSave,
-}: {
-  onKey: (k: Key) => void;
-  onSave: () => void;
-  onSaveLong?: () => void;
-  canSave: boolean;
-}) {
-  const insets = useSafeAreaInsets();
-  const rows: Key[][] = [
-    ['1', '2', '3'],
-    ['4', '5', '6'],
-    ['7', '8', '9'],
-    ['.', '0', '-'],
-  ];
-  return (
-    <View style={[s.keypad, { paddingBottom: Math.max(insets.bottom, 8) + 6 }]}>
-      <View style={{ flex: 3, gap: 8 }}>
-        {rows.map((r, i) => (
-          <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
-            {r.map((k) => (
-              <KeyBtn
-                key={k}
-                label={k === '-' ? '−' : k}
-                op={k === '-'}
-                onPress={() => onKey(k)}
-                a11y={k === '-' ? 'Minus' : k === '.' ? 'Point' : k}
-                style={{ flex: 1 }}
-              />
-            ))}
-          </View>
-        ))}
-      </View>
-      <View style={{ flex: 1, gap: 8 }}>
-        <KeyBtn label={<Icon name="del" size={24} color={C.fg2} />} onPress={() => onKey('del')} a11y="Delete" />
-        <KeyBtn label="+" op onPress={() => onKey('+')} a11y="Plus" />
-        <KeyBtn
-          label={<Icon name="ok" size={28} color={C.on} stroke={2.4} />}
-          ok
-          onPress={onSave}
-          onLongPress={onSaveLong}
-          disabled={!canSave}
-          a11y="Save"
-          style={{ flex: 1, height: undefined, minHeight: 52 }}
-        />
-      </View>
-    </View>
-  );
-}
-
 // ---------------------------------------------------------------- toast
 
 type ToastMsg = { text: string; action?: { label: string; onPress: () => void } };
@@ -1148,7 +1060,9 @@ export type IconName =
   | 'paste'
   | 'join'
   | 'pin'
-  | 'monitor';
+  | 'camera'
+  | 'monitor'
+  | 'calc';
 
 const PATHS: Record<IconName, string[]> = {
   back: ['M10 6l-6 6 6 6', 'M4 12h16'],
@@ -1219,7 +1133,18 @@ const PATHS: Record<IconName, string[]> = {
   carry: ['M6 5v6a3 3 0 0 0 3 3h10', 'M15 10l4 4-4 4'],
   join: ['M10 17l5-5-5-5', 'M15 12H3.5', 'M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5'],
   pin: ['M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z', 'M14.3 10a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z'],
+  camera: ['M4 8.5h3.2L8.8 6h6.4l1.6 2.5H20V19H4z', 'M15.5 13.2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z'],
   monitor: ['M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z', 'M8.5 20h7', 'M12 16.5V20'],
+  calc: [
+    'M7 3h10a2.5 2.5 0 0 1 2.5 2.5v13A2.5 2.5 0 0 1 17 21H7a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 7 3z',
+    'M8.5 7.5h7',
+    'M8.3 12a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+    'M11.55 12a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+    'M14.8 12a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+    'M8.3 16a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+    'M11.55 16a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+    'M14.8 16a.45.45 0 1 0 .9 0a.45.45 0 1 0-.9 0',
+  ],
   paste: [
     'M8.5 5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5',
     'M9.5 3.5h5a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1z',
@@ -1299,7 +1224,7 @@ export function Track({ pct, over, height = 4, style }: { pct: number; over?: bo
   const w = Math.max(0, Math.min(1, pct));
   return (
     <View style={[{ height, borderRadius: height / 2, backgroundColor: C.s2, overflow: 'hidden' }, style]}>
-      <View style={{ width: `${w * 100}%`, height: '100%', backgroundColor: over ? C.warn : C.fg2 }} />
+      <View style={{ width: `${w * 100}%`, height: '100%', backgroundColor: over ? C.expense : C.fg2 }} />
     </View>
   );
 }
@@ -1357,9 +1282,9 @@ export function SideBar({ value, max }: { value: number; max: number }) {
   return (
     <View style={{ height: 4, borderRadius: 2, backgroundColor: C.s2, marginTop: 8 }}>
       {value > 0 ? (
-        <View style={{ position: 'absolute', left: '50%', width: `${Math.max(pct, 1)}%`, height: 4, borderRadius: 2, backgroundColor: C.fg }} />
+        <View style={{ position: 'absolute', left: '50%', width: `${Math.max(pct, 1)}%`, height: 4, borderRadius: 2, backgroundColor: C.income }} />
       ) : value < 0 ? (
-        <View style={{ position: 'absolute', right: '50%', width: `${Math.max(pct, 1)}%`, height: 4, borderRadius: 2, backgroundColor: C.fg3 }} />
+        <View style={{ position: 'absolute', right: '50%', width: `${Math.max(pct, 1)}%`, height: 4, borderRadius: 2, backgroundColor: C.expense }} />
       ) : null}
     </View>
   );
@@ -1378,12 +1303,12 @@ export const s = StyleSheet.create({
   navLabel: { fontFamily: F.regular, fontSize: 16, color: C.fg2 },
   tabs: {
     flexDirection: 'row',
-    gap: 24,
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.line,
   },
-  tab: { paddingTop: 10, paddingBottom: 11 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center' },
+  tabIn: { maxWidth: '100%', paddingTop: 10, paddingBottom: 11 },
   tabText: { fontFamily: F.regular, fontSize: 15, color: C.fg3 },
   tabOn: { color: C.fg, fontFamily: F.medium },
   tabBar: { position: 'absolute', left: 0, right: 0, bottom: -0.5, height: 2, borderRadius: 1, backgroundColor: C.fg },
@@ -1414,7 +1339,8 @@ export const s = StyleSheet.create({
     right: 16,
     width: 58,
     height: 58,
-    borderRadius: 19,
+    // A circle.
+    borderRadius: 29,
     backgroundColor: C.fg,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1458,9 +1384,6 @@ export const s = StyleSheet.create({
   tile: { padding: 3 },
   tileIn: { height: 52, borderRadius: 14, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   tileText: { fontFamily: F.regular, fontSize: 14.5, color: C.fg, textAlign: 'center' },
-  keypad: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 10, backgroundColor: C.bg },
-  key: { height: 52, borderRadius: 14, backgroundColor: C.s1, alignItems: 'center', justifyContent: 'center' },
-  keyText: { fontFamily: F.medium, fontSize: 23, color: C.fg },
   toast: {
     position: 'absolute',
     left: 12,

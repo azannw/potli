@@ -4,6 +4,11 @@
     <!-- PC Manager: the phone's address on the Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- PC Manager with Potli closed: a foreground service that keeps the phone reachable on Wi-Fi. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Puts the quick-add notification and the daily reminder back after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -37,6 +42,25 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <!-- Lets the camera app write the photo for an entry into Potli's cache. -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.photos"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
+      </provider>
+      <!-- Opens Potli again after a new text size; its own process so the old one can end. -->
+      <activity
+        android:name=".RestartActivity"
+        android:process=":restart"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:exported="false" />
+      <!-- PC Manager: serves the page to a computer on the same Wi-Fi while it is on, with Potli on screen or not. -->
+      <service
+        android:name=".PcService"
+        android:exported="false"
+        android:foregroundServiceType="connectedDevice" />
       <!-- Record from notifications: reads bank and wallet alerts once the person turns on notification access. -->
       <service
         android:name=".MoneyListener"

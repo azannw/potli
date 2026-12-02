@@ -126,7 +126,7 @@ const mixed = () =>
     t({ kind: 'expense', amount: 99999999999, date: '2027-01-01', cat: 'gone', account: 'gone' }),
   ]);
 
-const HEAD = ['Date', 'Type', 'Category', 'Account', 'To account', 'Note', 'Amount', 'Your share', 'Group', 'Place'];
+const HEAD = ['Date', 'Type', 'Category', 'Account', 'To account', 'Note', 'Amount', 'Your share', 'Group', 'Place', 'Description'];
 
 describe('every part is well-formed XML', () => {
   test.each([
@@ -159,10 +159,10 @@ describe('every part is well-formed XML', () => {
 });
 
 describe('the sheet', () => {
-  test('a bold header row with the ten column names', () => {
+  test('a bold header row with the eleven column names', () => {
     const [head] = sheetRows(buildXlsx(freshBook()));
     expect(head.r).toBe('1');
-    expect(head.cells.map((c) => c.ref)).toEqual(['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'H1', 'I1', 'J1']);
+    expect(head.cells.map((c) => c.ref)).toEqual(['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'H1', 'I1', 'J1', 'K1']);
     expect(head.cells.map((c) => c.text)).toEqual(HEAD);
     expect(head.cells.every((c) => c.t === 'inlineStr' && c.s === '1')).toBe(true);
   });
@@ -173,7 +173,7 @@ describe('the sheet', () => {
     expect(rows).toHaveLength(book.txns.length + 1);
     rows.forEach((row, i) => {
       expect(row.r).toBe(String(i + 1));
-      for (const c of row.cells) expect(c.ref).toMatch(new RegExp(`^[A-J]${i + 1}$`));
+      for (const c of row.cells) expect(c.ref).toMatch(new RegExp(`^[A-K]${i + 1}$`));
     });
   });
 

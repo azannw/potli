@@ -10,6 +10,7 @@ export type Stack = {
   Add: { kind?: Kind; id?: string; date?: string; account?: string; saved?: string; capture?: string } | undefined;
   Check: undefined;
   Pc: undefined;
+  About: undefined;
   Cat: { cat: string; kind: CatKind; start: string };
   Account: { id: string };
   AccountEdit: { id?: string } | undefined;

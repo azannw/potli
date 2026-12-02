@@ -137,6 +137,27 @@ export function useUid(): { uid: string | null; error: string | null } {
 
 export const currentUid = () => getAuth().currentUser?.uid ?? '';
 
+/** The signed-in id, waiting up to `ms` for sign-in to come back after a cold start ('' if it does not). */
+function uidSoon(ms: number): Promise<string> {
+  return new Promise((resolve) => {
+    let done = false;
+    let stop: (() => void) | undefined;
+    const finish = (uid: string) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      stop?.();
+      resolve(uid);
+    };
+    const timer = setTimeout(() => finish(currentUid()), ms);
+    stop = onAuthStateChanged(getAuth(), (user) => {
+      if (user) finish(user.uid);
+    });
+    // It can answer before it has handed back its stop function.
+    if (done) stop();
+  });
+}
+
 // ---- codes ----
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1: they get misread
@@ -185,7 +206,8 @@ export function useGroups(uid: string | null): { groups: Group[]; loading: boole
  * copy answers at once; the server is asked only when that copy is empty.
  */
 export async function myGroups(): Promise<Array<{ id: string; name: string }>> {
-  const uid = currentUid();
+  // Just after a cold start, sign-in is still coming back: give it a moment.
+  const uid = currentUid() || (await uidSoon(3000));
   if (!uid) return [];
   const q = query(collection(db(), 'groups'), where('memberUids', 'array-contains', uid));
   const pick = (snap: { docs: Array<{ id: string; data: () => any }> }) =>
