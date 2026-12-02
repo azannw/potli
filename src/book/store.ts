@@ -121,7 +121,7 @@ function cleanDraft(d: any, accounts: Set<string>): Draft | null {
   return { kind: t.kind, amount: t.amount, account: t.account, to: t.to, cat: t.cat, note: t.note };
 }
 
-/** Accepts a saved book (or a backup) and returns a valid one, or null if it is not a Hisaab book. */
+/** Accepts a saved book (or a backup) and returns a valid one, or null if it is not a Potli book. */
 export function cleanBook(raw: any): Book | null {
   if (!raw || typeof raw !== 'object' || raw.v !== 1 || !Array.isArray(raw.accounts) || !Array.isArray(raw.txns)) return null;
   const base = freshBook();

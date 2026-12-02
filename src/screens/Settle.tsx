@@ -25,12 +25,12 @@ export default function Settle({ navigation, route }: Props<'Settle'>) {
     from === me?.id ? `You pay ${name(to)}` : to === me?.id ? `${name(from)} pays you` : `${name(from)} pays ${name(to)}`;
 
   const whatsapp = (amount: number) =>
-    Share.share({ message: `${group?.name ?? 'Hisaab'}: you owe ${me?.name ?? 'me'} Rs ${plain(amount)}` }).catch(() => {});
+    Share.share({ message: `${group?.name ?? 'Potli'}: you owe ${me?.name ?? 'me'} Rs ${plain(amount)}` }).catch(() => {});
 
   const shareAll = () =>
     Share.share({
       message: [
-        `${group?.name ?? 'Hisaab'}: to settle up`,
+        `${group?.name ?? 'Potli'}: to settle up`,
         ...transfers.map((t) => `${name(t.from)} pays ${name(t.to)} Rs ${plain(t.amount)}`),
       ].join('\n'),
     }).catch(() => {});

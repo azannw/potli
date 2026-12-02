@@ -25,7 +25,7 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
     setTimeout(() => setCopied(false), 1600);
   };
 
-  const share = () => Share.share({ message: `Join ${group?.name ?? 'our group'} on Hisaab with the code ${code}` }).catch(() => {});
+  const share = () => Share.share({ message: `Join ${group?.name ?? 'our group'} on Potli with the code ${code}` }).catch(() => {});
 
   const add = () => {
     if (!group || !newName.trim() || taken || full) return;

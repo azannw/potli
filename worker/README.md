@@ -1,6 +1,6 @@
 # hisaab-remind
 
-Cloudflare Worker that sends reminder notifications for Hisaab. The app calls `POST /remind`. The Worker sends a push to the person who owes money through Firebase Cloud Messaging.
+Cloudflare Worker that sends reminder notifications for Potli. The app calls `POST /remind`. The Worker sends a push to the person who owes money through Firebase Cloud Messaging.
 
 ## Deploy
 

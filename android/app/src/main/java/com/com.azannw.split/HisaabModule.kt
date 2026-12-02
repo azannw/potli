@@ -28,7 +28,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * The phone-only side of Hisaab: the personal money file, saving and opening
+ * The phone-only side of Potli: the personal money file, saving and opening
  * documents through Android's file picker, the quick-add notification, the
  * daily reminder and the app lock. Nothing here talks to the network.
  */

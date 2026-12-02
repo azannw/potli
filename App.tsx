@@ -105,7 +105,7 @@ function Lock({ onUnlock }: { onUnlock: () => void }) {
       toast('App lock is off: this phone has no screen lock');
       return;
     }
-    if (await Native?.unlock('Unlock Hisaab')) onUnlock();
+    if (await Native?.unlock('Unlock Potli')) onUnlock();
   }, [onUnlock]);
   useEffect(() => {
     ask();

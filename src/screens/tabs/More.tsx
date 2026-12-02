@@ -25,7 +25,7 @@ async function allowNotifications(): Promise<boolean> {
     if (r !== PermissionsAndroid.RESULTS.GRANTED) {
       const ok = (await Native?.notificationsAllowed()) ?? false;
       if (!ok) {
-        Alert.alert('Notifications are off', 'Turn on notifications for Hisaab in the phone settings.', [
+        Alert.alert('Notifications are off', 'Turn on notifications for Potli in the phone settings.', [
           { text: 'Not now', style: 'cancel' },
           { text: 'Settings', onPress: () => Native?.openNotificationSettings() },
         ]);
@@ -36,7 +36,7 @@ async function allowNotifications(): Promise<boolean> {
   }
   const ok = (await Native?.notificationsAllowed()) ?? true;
   if (!ok) {
-    Alert.alert('Notifications are off', 'Turn on notifications for Hisaab in the phone settings.', [
+    Alert.alert('Notifications are off', 'Turn on notifications for Potli in the phone settings.', [
       { text: 'Not now', style: 'cancel' },
       { text: 'Settings', onPress: () => Native?.openNotificationSettings() },
     ]);
@@ -66,7 +66,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
 
   const backup = async () => {
     try {
-      const ok = await Native?.saveAs(`hisaab-backup-${today()}.json`, 'application/json', JSON.stringify(getBook()));
+      const ok = await Native?.saveAs(`potli-backup-${today()}.json`, 'application/json', JSON.stringify(getBook()));
       if (ok) toast('Backup saved');
     } catch {
       toast('Could not save the backup');
@@ -89,7 +89,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
       next = null;
     }
     if (!next) {
-      Alert.alert('Not a Hisaab backup', 'Pick a file made with Back up.');
+      Alert.alert('Not a Potli backup', 'Pick a file made with Back up.');
       return;
     }
     const list = sortTxns(next.txns);
@@ -119,7 +119,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     }
     try {
       const ok = await Native?.saveZipAs(
-        `hisaab-${today()}.xlsx`,
+        `potli-${today()}.xlsx`,
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         buildXlsx(getBook()),
       );

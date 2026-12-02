@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Hisaab security rules.
+// Potli security rules.
 //
 // Who can do what:
 // - Anyone signed in (the app signs in anonymously) can read ONE group, and only by

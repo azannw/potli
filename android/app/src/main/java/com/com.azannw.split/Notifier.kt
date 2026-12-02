@@ -98,7 +98,7 @@ object Notifier {
       .setStyle(NotificationCompat.DecoratedCustomViewStyle())
       .setCustomContentView(quickRow(ctx))
       .setCustomBigContentView(quickRow(ctx))
-      .setContentTitle("Hisaab")
+      .setContentTitle("Potli")
       .setContentIntent(open(ctx, "hisaab://home", 10))
       .setOngoing(true)
       .setOnlyAlertOnce(true)

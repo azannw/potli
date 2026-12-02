@@ -1,4 +1,4 @@
-"""Generate Hisaab's legacy launcher icons (Android 7.x) and a 512 px icon.
+"""Generate Potli's legacy launcher icons (Android 7.x) and a 512 px icon.
 
 Android 8+ uses the vector adaptive icon in res/drawable/ic_launcher_foreground.xml.
 The mark is the potli (a tied money pouch) on a 24-unit grid, the same drawing as

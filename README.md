@@ -1,4 +1,4 @@
-# Hisaab
+# Potli
 
 Android app to record your own money and to split shared costs in a group, for example a flat.
 
@@ -14,6 +14,8 @@ Your money (stored on the phone only):
 - Repeat an entry every day, week, month or year. Save an entry to add it again with one tap.
 - Add an entry from the notification shade.
 - Set the day your month starts, for example the day you get your salary.
+- Mark an expense as paid from savings. It does not count against the month or the budget.
+- Carry over what is left at the end of a month to the next month.
 - Lock the app with the phone's fingerprint, face or PIN. Hide amounts.
 - Back up to a file, restore from it, and export to Excel.
 
