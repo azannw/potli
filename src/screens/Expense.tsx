@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
-import { Box, Button, Choices, Field, Footer, Item, Label, Nav, Screen, Sheet, T } from '../ui';
+import { Box, Button, Choices, Field, Footer, Item, Label, Nav, Screen, Sheet, T, toast } from '../ui';
+import type { InputRef } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { computeSplit, dayLabel, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
+import { computeSplit, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
+import { whenLabel } from '../book/calc';
 import { DateSheet, parseTyped, PeopleRows } from '../parts';
 import { useBook } from '../book/store';
 import type { Props } from '../nav';
@@ -61,7 +63,8 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   const chosen = people.map((p) => p.id).filter((mid) => (forIds ? forIds.includes(mid) : true));
   const parsed = parseTyped(chosen, typed);
   const split = computeSplit(total, mode, chosen, mode === 'exact' ? parsed.values : {});
-  const canSave = loaded && total > 0 && !!title.trim() && !!payer && split.ok && parsed.ok;
+  const amountRef = useRef<InputRef>(null);
+  const titleRef = useRef<InputRef>(null);
 
   const toggle = (mid: string) => {
     const list = forIds ?? people.map((p) => p.id);
@@ -79,8 +82,24 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
     setMode(m);
   };
 
+  // Save always answers: it saves, or it says what is missing and goes there.
   const save = () => {
-    if (!canSave || !payer || saving.current) return;
+    if (!loaded || saving.current) return;
+    if (total <= 0) {
+      toast('Enter the amount');
+      amountRef.current?.focus();
+      return;
+    }
+    if (!title.trim()) {
+      toast('Add what it was for');
+      titleRef.current?.focus();
+      return;
+    }
+    if (!payer) return setSheet('paid');
+    if (!split.ok || !parsed.ok) {
+      toast(chosen.length ? split.status ?? 'Check the amounts' : 'Choose who it was for');
+      return;
+    }
     saving.current = true;
     saveEntry(
       gid,
@@ -128,6 +147,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
             <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
             <Field
+              ref={amountRef}
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
@@ -139,11 +159,11 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
             />
           </View>
           <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
-            <Field value={title} onChangeText={setTitle} placeholder="What was it, for example Groceries" maxLength={60} accessibilityLabel="Expense name" />
+            <Field ref={titleRef} value={title} onChangeText={setTitle} placeholder="What was it, for example Groceries" maxLength={60} accessibilityLabel="Expense name" />
           </View>
           <Box style={{ marginTop: 16 }}>
             <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
-            <Item label="Date" value={dayLabel(date)} chevron onPress={() => setSheet('date')} />
+            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
           </Box>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 16 }}>
             <Label>For</Label>
@@ -168,7 +188,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
           </View>
         </ScrollView>
         <Footer>
-          <Button label="Save" onPress={save} disabled={!canSave} style={{ flex: 1 }} />
+          <Button label="Save" onPress={save} disabled={!loaded} style={{ flex: 1 }} />
         </Footer>
       </KeyboardAvoidingView>
       <Sheet open={sheet === 'paid'} onClose={() => setSheet(null)} title="Paid by">

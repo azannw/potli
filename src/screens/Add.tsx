@@ -36,9 +36,9 @@ import {
 } from '../book/store';
 import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
-import { addDays, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
+import { balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today, whenLabel } from '../book/calc';
 import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
-import { clock, computeSplit, isoDay, plain } from '../money';
+import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
 import { fromHistory, guessCat, resolveAccount } from '../book/capture';
@@ -482,10 +482,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const accountChoices = visibleAccounts.map((a) => ({ key: a.id, label: a.name, sub: f(bal[a.id] ?? 0) }));
 
   // The time it was added goes with its day: now for a new entry, the saved time for an old one.
-  const madeAt = existing ? existing.created : Date.now();
-  const timeLabel = madeAt && isoDay(new Date(madeAt)) === date ? `, ${clock(madeAt)}` : '';
-  const dateLabel =
-    (date === now ? `Today, ${shortDate(date)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date)}` : shortDate(date)) + timeLabel;
+  const dateLabel = whenLabel(date, existing ? existing.created : Date.now(), now);
 
   // ---------------------------------------------------------------- the screen
 

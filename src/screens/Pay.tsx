@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
 import { Box, Button, Choices, Field, Footer, Item, Nav, Screen, Sheet, T, Tiles, toast } from '../ui';
+import type { InputRef } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { dayLabel, isoDay, parseRupees, plain, typingAmount } from '../money';
+import { isoDay, parseRupees, plain, typingAmount } from '../money';
 import { addTxn, deleteTxn, updateTxn, useBook } from '../book/store';
-import { rankCats } from '../book/calc';
+import { rankCats, whenLabel } from '../book/calc';
 import { DateSheet } from '../parts';
 import type { Props } from '../nav';
 
@@ -48,7 +49,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
   }, [existing, loaded]);
 
   const total = parseRupees(amountText) ?? 0;
-  const canSave = loaded && total > 0 && !!from && !!to && from !== to;
+  const amountRef = useRef<InputRef>(null);
   const name = (mid: string | null) => people.find((p) => p.id === mid)?.name ?? 'Choose';
   const iPay = !!me && from === me.id;
   const iGet = !!me && to === me.id;
@@ -67,8 +68,16 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
     setSheet(null);
   };
 
+  // Save always answers: it saves, or it says what is missing and goes there.
   const save = () => {
-    if (!canSave || !from || !to || saving.current) return;
+    if (!loaded || saving.current) return;
+    if (total <= 0) {
+      toast('Enter the amount');
+      amountRef.current?.focus();
+      return;
+    }
+    if (!from) return setSheet('from');
+    if (!to) return setSheet('to');
     saving.current = true;
     const eid = saveEntry(gid, { type: 'payment', amount: total, from, to, note, date }, id);
     // Already in your accounts: keep that entry in step.
@@ -116,6 +125,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
             <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
             <Field
+              ref={amountRef}
               value={amountText}
               onChangeText={(t) => setAmountText(typingAmount(t))}
               placeholder="0"
@@ -129,7 +139,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
           <Box style={{ marginTop: 14 }}>
             <Item label="From" value={name(from)} chevron onPress={() => setSheet('from')} />
             <Item label="To" value={name(to)} chevron onPress={() => setSheet('to')} />
-            <Item label="Date" value={dayLabel(date)} chevron onPress={() => setSheet('date')} />
+            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
           </Box>
           <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
             <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
@@ -149,7 +159,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
           ) : null}
         </ScrollView>
         <Footer>
-          <Button label="Save" onPress={save} disabled={!canSave} style={{ flex: 1 }} />
+          <Button label="Save" onPress={save} disabled={!loaded} style={{ flex: 1 }} />
         </Footer>
       </KeyboardAvoidingView>
       <Sheet open={sheet === 'from' || sheet === 'to'} onClose={() => setSheet(null)} title={sheet === 'to' ? 'To' : 'From'}>

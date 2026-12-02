@@ -1,6 +1,7 @@
 // Pure money maths for your own book: dates, periods, balances, totals,
 // categories, budgets, repeating entries and search. No React, no storage.
 import type { Account, Book, Budget, CatKind, Every, Repeat, Txn } from './model';
+import { clock } from '../money';
 
 // ---------------------------------------------------------------- dates (YYYY-MM-DD, no time zones)
 
@@ -51,6 +52,13 @@ export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function shortDate(s: string, now = today()): string {
   const [y, m, d] = parts(s);
   return y === +now.slice(0, 4) ? `${d} ${MON[m - 1]}` : `${d} ${MON[m - 1]} ${y}`;
+}
+
+/** "Today, 2 Dec, 11:27 pm": the entry's day, and its time when it was made on that day. */
+export function whenLabel(date: string, madeAt?: number, now = today()): string {
+  const day =
+    date === now ? `Today, ${shortDate(date, now)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date, now)}` : shortDate(date, now);
+  return madeAt && today(new Date(madeAt)) === date ? `${day}, ${clock(madeAt)}` : day;
 }
 
 /** "Today", "Yesterday", or "Sun 30". */
