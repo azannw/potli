@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, FlatList, PanResponder, Pressable, useWindowDimensions, View } from 'react-native';
 import { C, F } from '../theme';
-import { Big, Button, Empty, Fab, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
-import { currentUid, registerDevice, useEntries, useGroup } from '../data';
+import { Big, Button, Empty, Fab, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs, toast } from '../ui';
+import { currentUid, NewEntry, registerDevice, removeEntry, saveEntry, useEntries, useGroup } from '../data';
 import { balances, Entry, settleUp } from '../money';
 import { DAYS, shortDate, weekday } from '../book/calc';
 import { useFmt } from '../parts';
-import { getBook, rememberGroup } from '../book/store';
+import { deleteTxn, getBook, rememberGroup, restoreTxn, updateTxn } from '../book/store';
 import type { Props } from '../nav';
 
 type Item = { type: 'head'; date: string; spent: number } | { type: 'entry'; e: Entry; last: boolean };
@@ -28,6 +28,47 @@ function Badge({ icon }: { icon: 'split' | 'xfer' }) {
   return (
     <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name={icon} size={17} color={C.fg2} />
+    </View>
+  );
+}
+
+const ACTION = 88;
+
+/**
+ * A row that slides left: a short swipe shows a red Delete, a long one deletes at once.
+ * A vertical drag still scrolls the list, and a tap still opens the row.
+ */
+function SwipeDelete({ children, onDelete }: { children: React.ReactNode; onDelete: () => void }) {
+  const { width } = useWindowDimensions();
+  const x = useRef(new Animated.Value(0)).current;
+  const open = useRef(false);
+  const del = useRef(onDelete);
+  del.current = onDelete;
+  const go = (to: number) => Animated.spring(x, { toValue: to, useNativeDriver: true, bounciness: 0, speed: 20 }).start();
+  const gone = () => Animated.timing(x, { toValue: -width, duration: 180, useNativeDriver: true }).start(() => del.current());
+  const pr = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      onPanResponderMove: (_, g) => x.setValue(Math.min(0, (open.current ? -ACTION : 0) + g.dx)),
+      onPanResponderRelease: (_, g) => {
+        const at = (open.current ? -ACTION : 0) + g.dx;
+        if (at < -width * 0.55 || (g.vx < -1.4 && at < -ACTION)) return gone();
+        open.current = at < -ACTION / 2;
+        go(open.current ? -ACTION : 0);
+      },
+      onPanResponderTerminate: () => go(open.current ? -ACTION : 0),
+    }),
+  ).current;
+  return (
+    <View>
+      <View style={{ position: 'absolute', top: 0, bottom: 0, right: 0, left: 0, backgroundColor: C.expense, alignItems: 'flex-end', justifyContent: 'center' }}>
+        <Pressable onPress={gone} accessibilityRole="button" accessibilityLabel="Delete" style={{ width: ACTION, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' }}>
+          <Icon name="trash" size={20} color={C.on} />
+        </Pressable>
+      </View>
+      <Animated.View {...pr.panHandlers} style={{ backgroundColor: C.bg, transform: [{ translateX: x }] }}>
+        {children}
+      </Animated.View>
     </View>
   );
 }
@@ -116,6 +157,28 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const ordered = [...members].sort((a, b) => (a.id === me?.id ? -1 : b.id === me?.id ? 1 : (bal[b.id] ?? 0) - (bal[a.id] ?? 0)));
   const open = (e: Entry) => navigation.navigate('Entry', { gid, id: e.id });
 
+  // Swiped away: gone for everyone in the group, with your own linked entry (as Edit's
+  // delete does). Undo puts both back.
+  const remove = (e: Entry) => {
+    const mine = getBook().txns.find((t) => (t.split?.gid === gid && t.split.eid === e.id) || (t.pay?.gid === gid && t.pay.eid === e.id));
+    removeEntry(gid, e.id);
+    const lost = mine ? deleteTxn(mine.id) : null;
+    toast(`${e.type === 'expense' ? e.title : 'Payment'} deleted`, {
+      label: 'Undo',
+      onPress: () => {
+        const { id: _id, createdAt: _at, ...rest } = e;
+        const eid = saveEntry(gid, rest as NewEntry);
+        if (!lost) return;
+        restoreTxn(lost);
+        updateTxn({
+          ...lost,
+          ...(lost.split ? { split: { ...lost.split, eid } } : {}),
+          ...(lost.pay ? { pay: { ...lost.pay, eid } } : {}),
+        });
+      },
+    });
+  };
+
   const balancesView = (
     <FlatList
       data={ready ? ordered : []}
@@ -185,16 +248,20 @@ export default function Group({ navigation, route }: Props<'Group'>) {
             {`${DAYS[weekday(item.date)]}, ${shortDate(item.date)}`.toUpperCase()}
           </T>
         ) : item.e.type === 'expense' ? (
-          <Row left={<Badge icon="split" />} title={item.e.title} sub={`${name(item.e.paidBy)} paid ${f(item.e.amount)}`} value={effect(item.e)} onPress={() => open(item.e)} last />
+          <SwipeDelete onDelete={() => remove(item.e)}>
+            <Row left={<Badge icon="split" />} title={item.e.title} sub={`${name(item.e.paidBy)} paid ${f(item.e.amount)}`} value={effect(item.e)} onPress={() => open(item.e)} last />
+          </SwipeDelete>
         ) : (
-          <Row
-            left={<Badge icon="xfer" />}
-            title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
-            sub={item.e.note && item.e.note !== 'Payment' ? item.e.note : undefined}
-            value={<T>{f(item.e.amount)}</T>}
-            onPress={() => open(item.e)}
-            last
-          />
+          <SwipeDelete onDelete={() => remove(item.e)}>
+            <Row
+              left={<Badge icon="xfer" />}
+              title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
+              sub={item.e.note && item.e.note !== 'Payment' ? item.e.note : undefined}
+              value={<T>{f(item.e.amount)}</T>}
+              onPress={() => open(item.e)}
+              last
+            />
+          </SwipeDelete>
         )
       }
       ListEmptyComponent={ready ? <Empty title="No payments yet" /> : undefined}

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Animated, FlatList, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C, F } from '../../theme';
 import { Choices, Empty, Fab, Figures, IconBtn, Screen, Sheet, T } from '../../ui';
@@ -149,6 +149,7 @@ export default function Activity({
   goTab: (k: TabKey) => void;
 }) {
   const book = useBook();
+  const { width } = useWindowDimensions();
   const { f, hide } = useFmt();
   const top = useFigureHide();
   const carry = !!book.settings.carry;
@@ -255,14 +256,27 @@ export default function Activity({
     setView('daily');
   };
 
-  // Swipe left or right for the next or previous month (a year on Monthly).
+  // Swipe left or right for the next or previous month (a year on Monthly). The page
+  // follows the finger, slides out, and the next month slides in from the other side.
+  const slide = useRef(new Animated.Value(0)).current;
+  const widthRef = useRef(width);
+  widthRef.current = width;
+  const back = () => Animated.spring(slide, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 18 }).start();
   const swipe = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 28 && Math.abs(g.dx) > Math.abs(g.dy) * 2.2,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderMove: (_, g) => slide.setValue(g.dx),
       onPanResponderRelease: (_, g) => {
-        if (g.dx < -70) shiftRef.current(1);
-        else if (g.dx > 70) shiftRef.current(-1);
+        const dir = g.dx < -70 || g.vx < -0.6 ? 1 : g.dx > 70 || g.vx > 0.6 ? -1 : 0;
+        if (!dir) return back();
+        const w = widthRef.current;
+        Animated.timing(slide, { toValue: -dir * w, duration: 150, useNativeDriver: true }).start(() => {
+          shiftRef.current(dir);
+          slide.setValue(dir * w * 0.35);
+          Animated.spring(slide, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
+        });
       },
+      onPanResponderTerminate: back,
     }),
   ).current;
   const shiftRef = useRef(shift);
@@ -315,7 +329,13 @@ export default function Activity({
         }
       />
       <UpdateBanner />
-      <View style={{ flex: 1 }} {...swipe.panHandlers}>
+      <Animated.View
+        style={{
+          flex: 1,
+          transform: [{ translateX: slide }],
+          opacity: slide.interpolate({ inputRange: [-width, 0, width], outputRange: [0.4, 1, 0.4], extrapolate: 'clamp' }),
+        }}
+        {...swipe.panHandlers}>
         {view === 'monthly' ? (
           <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
             {figures}
@@ -384,7 +404,7 @@ export default function Activity({
             windowSize={9}
           />
         )}
-      </View>
+      </Animated.View>
       <Fab onPress={() => navigation.navigate('Add', view === 'cal' && day !== now ? { date: day } : undefined)} a11y="Add an entry" />
       <Sheet open={viewSheet} onClose={() => setViewSheet(false)} title="Show">
         <Choices

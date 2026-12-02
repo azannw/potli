@@ -44,6 +44,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .row:focus-visi
 .figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 640px; margin: 18px auto 6px; text-align: center; }
 .figs span { display: block; font-size: 12.5px; color: var(--fg3); }
 .figs b { font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }
+/* A click hides the figures (an eye in each place), as a tap does on the phone. */
+.figs { cursor: pointer; border-radius: 14px; padding: 8px 0; }
+.figs:hover { background: var(--s1); }
+.figs .eye { display: none; height: 25px; color: var(--fg2); }
+.figs.hid b { display: none; }
+.figs.hid .eye { display: block; margin: 0 auto; }
 .main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; padding: 6px 24px 40px; max-width: 1280px; margin: 0 auto; align-items: start; }
 @media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } .top { grid-template-columns: auto 1fr; } .search { display: none; } }
 .day { display: flex; justify-content: space-between; padding: 18px 12px 8px; font-size: 12.5px; color: var(--fg3); border-bottom: 1px solid var(--line); }
@@ -119,10 +125,10 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
     <label class="search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" placeholder="Search this month" aria-label="Search this month"></label>
   </header>
 
-  <div class="figs">
-    <div><span>Income</span><b class="num in" id="fIn">0</b></div>
-    <div><span>Expenses</span><b class="num out" id="fOut">0</b></div>
-    <div><span>Left</span><b class="num" id="fLeft">0</b></div>
+  <div class="figs" id="figs" role="button" tabindex="0" aria-label="Hide the amounts">
+    <div><span>Income</span><b class="num in" id="fIn">0</b><svg class="eye" width="22" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+    <div><span>Expenses</span><b class="num out" id="fOut">0</b><svg class="eye" width="22" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+    <div><span>Left</span><b class="num" id="fLeft">0</b><svg class="eye" width="22" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
   </div>
 
   <div class="main">
@@ -190,6 +196,21 @@ label.f select, label.f input { height: 42px; border-radius: 12px; border: 0; ba
   function load() {
     return api('GET', '/api/book').then(function (b) { book = b; render(); showApp(); });
   }
+
+  // ---------------------------------------------------------------- hide the figures
+  // A click (or Enter) hides the three figures and shows an eye; another shows them.
+  // This browser remembers it; nothing goes to the phone.
+  var figs = $('figs');
+  function setHid(on) {
+    figs.classList.toggle('hid', on);
+    figs.setAttribute('aria-label', on ? 'Show the amounts' : 'Hide the amounts');
+    try { localStorage.setItem('potliHid', on ? '1' : '0'); } catch (e) {}
+  }
+  try { setHid(localStorage.getItem('potliHid') === '1'); } catch (e) { setHid(false); }
+  figs.addEventListener('click', function () { setHid(!figs.classList.contains('hid')); });
+  figs.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setHid(!figs.classList.contains('hid')); }
+  });
 
   // ---------------------------------------------------------------- sign in
   var boxes = [0, 1, 2, 3, 4].map(function (i) { return $('c' + i); });

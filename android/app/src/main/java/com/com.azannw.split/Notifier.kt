@@ -33,6 +33,8 @@ object Notifier {
   private const val ID_QUICK = 71
   private const val ID_DAILY = 72
   const val ACTION_DAILY = "com.azannw.split.DAILY"
+  /** The quick-add bar was swiped away: it comes back, as Money Manager's does. */
+  const val ACTION_QUICK_GONE = "com.azannw.split.QUICK_GONE"
 
   fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("hisaab", Context.MODE_PRIVATE)
 
@@ -114,6 +116,8 @@ object Notifier {
       .setContentTitle("Potli")
       .setContentIntent(open(ctx, "hisaab://home", 10))
       .setOngoing(true)
+      // Android 14+ lets an ongoing notice be swiped away; this puts it straight back.
+      .setDeleteIntent(broadcast(ctx, ACTION_QUICK_GONE, 4))
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setShowWhen(false)
@@ -180,6 +184,7 @@ object Notifier {
         refresh(ctx)
       }
       // Boot clears notifications and alarms; an app update clears alarms.
+      ACTION_QUICK_GONE -> if (prefs(ctx).getBoolean("quickAdd", false)) postQuick(ctx)
       Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> refresh(ctx)
     }
   }
