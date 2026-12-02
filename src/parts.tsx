@@ -379,30 +379,12 @@ export function cellAmount(paisa: number): string {
   return r < 100000 ? r.toLocaleString('en-US') : compact(Math.abs(paisa));
 }
 
-/** A sheet with a calendar and quick picks, for an entry's date. */
+/** A sheet with a calendar, for an entry's date. Any day is one tap in the calendar, so no quick picks. */
 export function DateSheet({ open, value, onClose, onPick }: { open: boolean; value: string; onClose: () => void; onPick: (d: string) => void }) {
   const [month, setMonth] = useState(value);
-  const now = today();
   const [y, m] = parts(month);
   return (
     <Sheet open={open} onClose={onClose} title="Date">
-      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
-        {[
-          { label: 'Today', d: now },
-          { label: 'Yesterday', d: addDays(now, -1) },
-        ].map((q) => (
-          <Pressable
-            key={q.label}
-            onPress={() => onPick(q.d)}
-            style={({ pressed }) => [
-              { height: 34, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: q.d === value ? C.fg3 : C.line2, justifyContent: 'center' },
-              q.d === value && { backgroundColor: C.s2 },
-              pressed && { opacity: 0.6 },
-            ]}>
-            <T style={{ fontSize: 14, color: q.d === value ? C.fg : C.fg2 }}>{q.label}</T>
-          </Pressable>
-        ))}
-      </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
         <Pressable onPress={() => setMonth(addMonths(month, -1))} hitSlop={8} style={({ pressed }) => ({ padding: 10, opacity: pressed ? 0.5 : 1 })} accessibilityLabel="Previous month">
           <Icon name="chevL" size={20} color={C.fg2} />

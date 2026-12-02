@@ -54,10 +54,9 @@ export function shortDate(s: string, now = today()): string {
   return y === +now.slice(0, 4) ? `${d} ${MON[m - 1]}` : `${d} ${MON[m - 1]} ${y}`;
 }
 
-/** "Today, 2 Dec, 11:27 pm": the entry's day, and its time when it was made on that day. */
+/** "2 Dec, 11:27 pm": the entry's day as a date (never "Today"), and its time when it was made on that day. */
 export function whenLabel(date: string, madeAt?: number, now = today()): string {
-  const day =
-    date === now ? `Today, ${shortDate(date, now)}` : date === addDays(now, -1) ? `Yesterday, ${shortDate(date, now)}` : shortDate(date, now);
+  const day = shortDate(date, now);
   return madeAt && today(new Date(madeAt)) === date ? `${day}, ${clock(madeAt)}` : day;
 }
 
