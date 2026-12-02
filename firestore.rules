@@ -7,6 +7,7 @@ rules_version = '2';
 //   knowing its exact 9-character code. Codes are random (32^9, about 35 trillion),
 //   so they cannot be guessed, and there is no way to list groups you are not in.
 // - Someone with the code joins by claiming one name in the group, and nothing else.
+// - A member can leave: their name stays, free again, and only they come off the list.
 // - Members can add people, and add, edit and delete expenses and payments.
 //   Every write is checked for shape and size, so a modified app cannot store junk.
 // - Push tokens (devices) are write-only for their owner. Reminders are server-only.
@@ -47,7 +48,7 @@ service cloud.firestore {
 
       allow create: if signedIn() && validCode(gid) && validNewGroup();
 
-      allow update: if signedIn() && (memberAddsPeople() || joinerClaimsName());
+      allow update: if signedIn() && (memberAddsPeople() || joinerClaimsName() || memberLeaves());
 
       allow delete: if false;
 
@@ -95,6 +96,25 @@ service cloud.firestore {
           && after[claim].uid == me()
           && after[claim].name == before[claim].name
           && after[claim].order == before[claim].order;
+      }
+
+      // A member leaves ("leave" says which name was theirs). The name, its order and
+      // its expenses stay; only their own uid comes off it and off the member list.
+      // To pick another name they join again with the code.
+      function memberLeaves() {
+        let leave = request.resource.data.leave;
+        let before = resource.data.members;
+        let after = request.resource.data.members;
+        return me() in resource.data.memberUids
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberUids', 'leave'])
+          && request.resource.data.memberUids == resource.data.memberUids.removeAll([me()])
+          && leave is string
+          && leave in before
+          && before[leave].get('uid', '') == me()
+          && after.diff(before).affectedKeys().hasOnly([leave])
+          && after[leave].keys().hasOnly(['name', 'order'])
+          && after[leave].name == before[leave].name
+          && after[leave].order == before[leave].order;
       }
 
       // Expenses and payments: members only, and every write is checked.

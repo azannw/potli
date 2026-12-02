@@ -18,6 +18,8 @@ import {
   deleteDoc,
   serverTimestamp,
   arrayUnion,
+  arrayRemove,
+  deleteField,
 } from '@react-native-firebase/firestore';
 import type { Entry, ExpenseEntry, Member, PaymentEntry } from './money';
 import { REMIND_URL } from './config';
@@ -283,6 +285,22 @@ export function addMember(group: Group, name: string): void {
   updateDoc(doc(db(), 'groups', group.id), {
     [`members.m${next}`]: { name: name.trim(), order: next },
   }).catch(() => {});
+}
+
+/**
+ * Leave a group. Your name stays in it, free for anyone to pick, with its
+ * expenses; the group leaves your list. Join again with the code to pick a name.
+ * Resolves 'later' when the server has not answered in 8 s (offline): the
+ * change still goes when the phone is back online.
+ */
+export function leaveGroup(gid: string, memberId: string): Promise<'done' | 'later'> {
+  const write = updateDoc(doc(db(), 'groups', gid), {
+    [`members.${memberId}.uid`]: deleteField(),
+    memberUids: arrayRemove(currentUid()),
+    // Names the one person leaving; the security rules check nothing else changes.
+    leave: memberId,
+  });
+  return Promise.race([write.then(() => 'done' as const), new Promise<'later'>((ok) => setTimeout(() => ok('later'), 8000))]);
 }
 
 // ---- entries ----

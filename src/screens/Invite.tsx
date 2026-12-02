@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { ScrollView, Share, View } from 'react-native';
+import { Alert, ScrollView, Share, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
+import { StackActions } from '@react-navigation/native';
 import { C, F } from '../theme';
-import { Button, Field, Footer, Icon, Label, Nav, Row, Screen, Sheet, T } from '../ui';
-import { addMember, currentUid, useGroup } from '../data';
+import { Button, Field, Footer, Icon, Label, Nav, Row, Screen, Sheet, T, toast } from '../ui';
+import { addMember, currentUid, leaveGroup, useGroup } from '../data';
+import { setSettings, useBook } from '../book/store';
 import type { Props } from '../nav';
 
 export default function Invite({ navigation, route }: Props<'Invite'>) {
@@ -13,6 +15,7 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const uid = currentUid();
+  const book = useBook();
   const members = group?.members ?? [];
   const parts = [gid.slice(0, 3), gid.slice(3, 6), gid.slice(6, 9)];
   const code = parts.join('-');
@@ -32,6 +35,29 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
     addMember(group, newName);
     setNewName('');
     setAdding(false);
+  };
+
+  // Picked the wrong name on joining? Leave, then join again with the code and pick the right one.
+  const me = members.find((m) => m.uid === uid);
+  const leave = () => {
+    if (!group || !me) return;
+    Alert.alert(`Leave ${group.name}?`, `Your expenses stay in the group as ${me.name}. To come back, join again with the code ${code} and pick your name.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Leave',
+        style: 'destructive',
+        onPress: async () => {
+          const r = await leaveGroup(gid, me.id).catch(() => null);
+          if (!r) return Alert.alert('Could not leave', 'Check your internet and try again.');
+          if (book.settings.lastGroup === gid) setSettings({ lastGroup: undefined });
+          navigation.dispatch(StackActions.popTo('Main', { tab: 'groups' }));
+          toast(r === 'done' ? `You left ${group.name}` : 'You leave the group when you are online', {
+            label: 'Join again',
+            onPress: () => navigation.navigate('Who', { gid }),
+          });
+        },
+      },
+    ]);
   };
 
   return (
@@ -82,6 +108,14 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
             onPress={() => setAdding(true)}
             last
             style={{ minHeight: 50 }}
+          />
+        ) : null}
+        {me && !fresh ? (
+          <Row
+            title={<T style={{ color: C.expense }}>Leave group</T>}
+            onPress={leave}
+            last
+            style={{ minHeight: 50, marginTop: 24 }}
           />
         ) : null}
       </ScrollView>
