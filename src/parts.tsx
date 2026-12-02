@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
 import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap, toast } from './ui';
+import type { InputRef } from './ui';
 import { Native, useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
@@ -518,6 +519,39 @@ export function MonthSheet({
  * with an arrow either side to step them (a tap on them opens a picker), and on
  * the right what to show.
  */
+/** The note as the last line of a details box, as on your own entries and group expenses. */
+export function NoteRow({
+  inputRef,
+  value,
+  onChange,
+  onFocus,
+  maxLength = 200,
+}: {
+  inputRef?: React.Ref<InputRef>;
+  value: string;
+  onChange: (t: string) => void;
+  onFocus?: () => void;
+  maxLength?: number;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingLeft: 14, paddingRight: 14 }}>
+      <T>Note</T>
+      <TextInput
+        ref={inputRef}
+        value={value}
+        onChangeText={onChange}
+        onFocus={onFocus}
+        placeholder="Add a note"
+        placeholderTextColor={C.fg3}
+        maxLength={maxLength}
+        returnKeyType="done"
+        accessibilityLabel="Note"
+        style={{ flex: 1, textAlign: 'right', fontFamily: F.regular, fontSize: 16, color: C.fg2, paddingVertical: 12, paddingHorizontal: 0 }}
+      />
+    </View>
+  );
+}
+
 let toldUpdated = false;
 
 /**

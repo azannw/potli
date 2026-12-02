@@ -6,7 +6,7 @@ import type { InputRef } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
 import { computeSplit, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
 import { whenLabel } from '../book/calc';
-import { DateSheet, parseTyped, PeopleRows } from '../parts';
+import { DateSheet, NoteRow, parseTyped, PeopleRows } from '../parts';
 import { useBook } from '../book/store';
 import type { Props } from '../nav';
 
@@ -36,6 +36,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   const [forIds, setForIds] = useState<string[] | null>(null); // null until chosen: everyone
   const [mode, setMode] = useState<SplitMode>('equal');
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // An older expense's separate note: not shown any more, but kept when the expense is edited.
   const [note, setNote] = useState('');
   const [date, setDate] = useState(isoDay(new Date()));
   const [loaded, setLoaded] = useState(!id);
@@ -64,7 +65,6 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
   const parsed = parseTyped(chosen, typed);
   const split = computeSplit(total, mode, chosen, mode === 'exact' ? parsed.values : {});
   const amountRef = useRef<InputRef>(null);
-  const titleRef = useRef<InputRef>(null);
 
   const toggle = (mid: string) => {
     const list = forIds ?? people.map((p) => p.id);
@@ -90,11 +90,6 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
       amountRef.current?.focus();
       return;
     }
-    if (!title.trim()) {
-      toast('Add what it was for');
-      titleRef.current?.focus();
-      return;
-    }
     if (!payer) return setSheet('paid');
     if (!split.ok || !parsed.ok) {
       toast(chosen.length ? split.status ?? 'Check the amounts' : 'Choose who it was for');
@@ -105,7 +100,8 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
       gid,
       {
         type: 'expense',
-        title: title.trim(),
+        // The note is the expense's name in the group; with none, it is just "Expense".
+        title: title.trim() || 'Expense',
         amount: total,
         paidBy: payer,
         mode,
@@ -158,12 +154,11 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
               style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, padding: 0, paddingVertical: 0, borderBottomWidth: 0 }}
             />
           </View>
-          <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
-            <Field ref={titleRef} value={title} onChangeText={setTitle} placeholder="What was it, for example Groceries" maxLength={60} accessibilityLabel="Expense name" />
-          </View>
+          {/* As on your own entries: the note is the last line of the box, and the name in the list. */}
           <Box style={{ marginTop: 16 }}>
             <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
             <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
+            <NoteRow value={title} onChange={setTitle} maxLength={60} />
           </Box>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 16 }}>
             <Label>For</Label>
@@ -183,9 +178,6 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
             typed={typed}
             onType={(mid, t) => setTyped((c) => ({ ...c, [mid]: t }))}
           />
-          <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
-            <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
-          </View>
         </ScrollView>
         <Footer>
           <Button label="Save" onPress={save} disabled={!loaded} style={{ flex: 1 }} />

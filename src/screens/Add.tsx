@@ -37,7 +37,7 @@ import {
 import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
 import { balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today, whenLabel } from '../book/calc';
-import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
+import { DateSheet, namesOf, NoteRow, parseTyped, PeopleRows, useFmt } from '../parts';
 import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
@@ -972,27 +972,6 @@ const KINDS: Array<{ key: Kind; label: string }> = [
   { key: 'transfer', label: 'Transfer' },
 ];
 
-/** Design A: the note as the last line of the details box. */
-function NoteRow({ inputRef, value, onChange, onFocus }: { inputRef: React.Ref<InputRef>; value: string; onChange: (t: string) => void; onFocus: () => void }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingLeft: 14, paddingRight: 14 }}>
-      <T>Note</T>
-      <TextInput
-        ref={inputRef}
-        value={value}
-        onChangeText={onChange}
-        onFocus={onFocus}
-        placeholder="Add a note"
-        placeholderTextColor={C.fg3}
-        maxLength={200}
-        returnKeyType="done"
-        accessibilityLabel="Note"
-        style={[formInput, { flex: 1, textAlign: 'right', color: C.fg2 }]}
-      />
-    </View>
-  );
-}
-
 const ds = {
   desc: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 10, marginHorizontal: 16, marginTop: 6, borderBottomWidth: 1, borderBottomColor: C.line2 },
   descInput: { flex: 1, fontFamily: F.regular, fontSize: 16, lineHeight: 22, color: C.fg, paddingTop: 12, paddingBottom: 10, paddingHorizontal: 0, textAlignVertical: 'top' as const },
@@ -1003,7 +982,6 @@ const ds = {
   big: { flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', alignItems: 'center' as const, justifyContent: 'center' as const },
 };
 
-const formInput = { fontFamily: F.regular, fontSize: 16, color: C.fg, paddingVertical: 12, paddingHorizontal: 0 };
 
 /**
  * Expense, Income and Transfer as three boxes under the title, as in Money

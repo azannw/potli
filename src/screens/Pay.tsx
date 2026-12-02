@@ -7,7 +7,7 @@ import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data'
 import { isoDay, parseRupees, plain, typingAmount } from '../money';
 import { addTxn, deleteTxn, updateTxn, useBook } from '../book/store';
 import { rankCats, whenLabel } from '../book/calc';
-import { DateSheet } from '../parts';
+import { DateSheet, NoteRow } from '../parts';
 import type { Props } from '../nav';
 
 export default function Pay({ navigation, route }: Props<'Pay'>) {
@@ -140,10 +140,8 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
             <Item label="From" value={name(from)} chevron onPress={() => setSheet('from')} />
             <Item label="To" value={name(to)} chevron onPress={() => setSheet('to')} />
             <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
+            <NoteRow value={note} onChange={setNote} />
           </Box>
-          <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
-            <Field value={note} onChangeText={setNote} placeholder="Note" maxLength={200} accessibilityLabel="Note" />
-          </View>
           {involved ? (
             <>
               <Box style={{ marginTop: 18 }}>
