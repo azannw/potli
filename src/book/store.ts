@@ -10,6 +10,7 @@ import {
   newId,
   type Account,
   type Book,
+  type Place,
   type Category,
   type Draft,
   type Repeat,
@@ -40,6 +41,14 @@ export interface NativeApi {
   captureAccess?(): Promise<boolean>;
   openCaptureAccess?(): void;
   openAppInfo?(): void;
+  /** Where the phone is now (with a name when found), or null. */
+  placeNow?(): Promise<Place | null>;
+  placeName?(lat: number, lng: number): Promise<string | null>;
+  locationAccess?(): Promise<'none' | 'foreground' | 'always'>;
+  /** PC Manager: starts the server (rejects with code "wifi" off Wi-Fi). */
+  pcStart?(): Promise<{ ip: string; port: number; code: string }>;
+  pcStop?(): void;
+  pcReply?(id: number, status: number, body: string): void;
 }
 
 export const Native: NativeApi | undefined = NativeModules.Hisaab;
@@ -117,12 +126,31 @@ function cleanTxn(t: any, accounts: Set<string>): Txn | null {
   if (isId(t.repeat)) out.repeat = t.repeat;
   if (t.kind !== 'transfer' && isId(t.auto)) out.auto = t.auto;
   if (out.auto && t.fresh === true) out.fresh = true;
+  const place = cleanPlace(t.place);
+  if (place) out.place = place;
   const s = t.split;
   if (t.kind === 'expense' && s && typeof s.gid === 'string' && typeof s.eid === 'string' && Number.isSafeInteger(s.share) && s.share >= 0 && s.share <= t.amount) {
     out.split = { gid: s.gid, eid: s.eid, group: str(s.group, 40), share: s.share };
   }
   const py = t.pay;
   if (py && isId(py.gid) && isId(py.eid)) out.pay = { gid: py.gid, eid: py.eid, group: str(py.group, 40) };
+  return out;
+}
+
+/** An entry typed somewhere else (PC Manager), checked like a saved one; null if it is not a valid entry. */
+export function validTxn(raw: unknown): Txn | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return cleanTxn({ ...raw, id: (raw as { id?: unknown }).id ?? 'new', created: (raw as { created?: unknown }).created ?? 0 }, new Set(book.accounts.map((a) => a.id)));
+}
+
+/** A saved place, or undefined if it is not one. */
+export function cleanPlace(p: any): Place | undefined {
+  if (!p || typeof p !== 'object') return undefined;
+  const { lat, lng } = p;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) return undefined;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return undefined;
+  const out: Place = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  if (typeof p.name === 'string' && p.name.trim()) out.name = p.name.trim().slice(0, 80);
   return out;
 }
 
@@ -204,6 +232,7 @@ export function cleanBook(raw: any): Book | null {
     ...(isId(rs.lastGroup) ? { lastGroup: rs.lastGroup } : {}),
     ...(rs.groupsList === true ? { groupsList: true } : {}),
     ...(rs.capture === true ? { capture: true } : {}),
+    ...(rs.place === true ? { place: true } : {}),
   };
   const captureAccounts = cleanLearned(rs.captureAccounts, 64);
   if (captureAccounts) settings.captureAccounts = captureAccounts;
@@ -351,6 +380,7 @@ export function syncNotifications() {
   // The quick-add notification is icons only: no amount ever goes to the shade.
   Native.sync({
     capture: !!s.capture,
+    place: !!s.place,
     quickAdd: s.quickAdd,
     lastLogged: lastCreated ? today(new Date(lastCreated)) : null,
     reminder: s.reminder,
@@ -415,10 +445,16 @@ export function markOpened(id: string) {
 // ---------------------------------------------------------------- notifications into entries
 
 let ingesting = false;
+// A notification that came in while the queue was being read: read again after.
+let again = false;
 
 /** Reads what the phone queued from bank and wallet notifications. Returns how many entries were recorded. */
 export async function ingestCaptures(): Promise<number> {
-  if (!Native?.takeCaptures || !ready || loadFailed || ingesting || !book.settings.capture) return 0;
+  if (!Native?.takeCaptures || !ready || loadFailed || !book.settings.capture) return 0;
+  if (ingesting) {
+    again = true;
+    return 0;
+  }
   ingesting = true;
   try {
     const list = parseQueue(await Native.takeCaptures());
@@ -426,11 +462,47 @@ export async function ingestCaptures(): Promise<number> {
     const { book: next, recorded } = applyCaptures(book, list, Date.now(), newId);
     if (next !== book) commit(next);
     Native.dropCaptures?.(list.map((c) => c.id));
+    fillPlaceNames();
     return recorded;
   } catch {
     return 0;
   } finally {
     ingesting = false;
+    if (again) {
+      again = false;
+      setTimeout(() => ingestCaptures(), 50);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- places
+
+let naming = false;
+
+/**
+ * Bank alerts save the spot first; the name is looked up here, a few at a time,
+ * whenever the phone can (it needs the internet). Entries that never get a name
+ * still show their spot on the map.
+ */
+export async function fillPlaceNames(): Promise<void> {
+  if (!Native?.placeName || !ready || naming) return;
+  const todo = book.txns.filter((t) => t.place && !t.place.name).slice(-8);
+  if (!todo.length) return;
+  naming = true;
+  try {
+    const names = new Map<string, string>();
+    for (const t of todo) {
+      const name = await Native.placeName(t.place!.lat, t.place!.lng).catch(() => null);
+      if (name) names.set(t.id, name.slice(0, 80));
+    }
+    if (names.size) {
+      commit({
+        ...book,
+        txns: book.txns.map((t) => (names.has(t.id) && t.place ? { ...t, place: { ...t.place, name: names.get(t.id) } } : t)),
+      });
+    }
+  } finally {
+    naming = false;
   }
 }
 

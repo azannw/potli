@@ -5,6 +5,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -92,6 +93,29 @@ export function Screen({ children, style }: { children?: React.ReactNode; style?
 /** Space under the last thing on a screen, clear of the system bar. */
 export function useBottomGap(extra = 0) {
   return useSafeAreaInsets().bottom + extra;
+}
+
+/**
+ * A form's main button, full width at the bottom where the thumb already is.
+ * Put it last inside the screen (after its ScrollView, inside its
+ * KeyboardAvoidingView) and it rides just above the keyboard.
+ */
+export function Footer({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const [kb, setKb] = useState(false);
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', () => setKb(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKb(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
+  return (
+    <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: kb ? 10 : Math.max(insets.bottom, 10) + 6 }}>
+      {children}
+    </View>
+  );
 }
 
 // ---------------------------------------------------------------- press
@@ -554,7 +578,7 @@ export function Figures({ items, style }: { items: Array<{ label: string; value:
   return (
     <View style={[s.figs, style]}>
       {items.map((it) => (
-        <View key={it.label} style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        <View key={it.label} style={{ flex: 1, gap: 3, minWidth: 0, alignItems: 'center' }}>
           <T v="label" lines={1}>
             {it.label}
           </T>
@@ -1122,7 +1146,9 @@ export type IconName =
   | 'xfer'
   | 'carry'
   | 'paste'
-  | 'join';
+  | 'join'
+  | 'pin'
+  | 'monitor';
 
 const PATHS: Record<IconName, string[]> = {
   back: ['M10 6l-6 6 6 6', 'M4 12h16'],
@@ -1192,6 +1218,8 @@ const PATHS: Record<IconName, string[]> = {
   xfer: ['M4 8h14', 'M14 4l4 4-4 4', 'M20 16H6', 'M10 12l-4 4 4 4'],
   carry: ['M6 5v6a3 3 0 0 0 3 3h10', 'M15 10l4 4-4 4'],
   join: ['M10 17l5-5-5-5', 'M15 12H3.5', 'M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5'],
+  pin: ['M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z', 'M14.3 10a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z'],
+  monitor: ['M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z', 'M8.5 20h7', 'M12 16.5V20'],
   paste: [
     'M8.5 5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5',
     'M9.5 3.5h5a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1z',

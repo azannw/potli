@@ -32,6 +32,14 @@ export interface Category {
   hidden?: boolean;
 }
 
+/** Where an entry happened: the phone's location then, and a short name for it. */
+export interface Place {
+  lat: number;
+  lng: number;
+  /** "Main Market, Lahore". Missing until the phone has looked it up. */
+  name?: string;
+}
+
 /** An expense you paid and split with a group: the account pays `amount`, your spending is `share`. */
 export interface SplitLink {
   gid: string;
@@ -71,6 +79,8 @@ export interface Txn {
   auto?: string;
   /** Recorded from a notification and not opened yet: shows a dot. */
   fresh?: boolean;
+  /** Where it was spent or received (Save where I spend). */
+  place?: Place;
 }
 
 /** What an entry needs, without date and id: used by repeating and saved entries. */
@@ -124,6 +134,8 @@ export interface Settings {
   groupsList?: boolean;
   /** Record entries from bank and wallet notifications. */
   capture?: boolean;
+  /** Save where I spend: the phone's location goes with each new entry. */
+  place?: boolean;
   /** Learned: which account a bank's or wallet's notifications go to (source id -> account id). */
   captureAccounts?: Record<string, string>;
   /** Learned: the category you gave a shop (merchant key -> category id). */

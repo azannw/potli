@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -50,9 +51,7 @@ class MoneyListener : NotificationListenerService() {
     // update, a restart), so the same payment gets the same id.
     val post = sbn.postTime
     val at = if (n.`when` > 0 && abs(n.`when` - post) < SIX_HOURS) n.`when` else post
-    var kept = false
-    for ((text, time) in bodies(ex, at)) kept = keep(this, pkg, title, text, time) || kept
-    if (kept) wake()
+    for ((text, time) in bodies(ex, at)) keep(this, pkg, title, text, time) { wake() }
   }
 
   /**
@@ -119,20 +118,39 @@ class MoneyListener : NotificationListenerService() {
     fun canReadSms(ctx: Context) =
       ctx.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
 
-    /** Queues one text if it shows an amount and a money word (or comes from a bank app). True if kept. */
-    fun keep(ctx: Context, pkg: String, title: String, text: String, at: Long): Boolean {
+    // Ids handled lately: a notification posted again (an update, a restart) is not read twice,
+    // and does not ask for the location again.
+    private val recent = LinkedHashSet<String>()
+
+    /**
+     * Queues one text if it shows an amount and a money word (or comes from a bank
+     * app), with the place of this moment when "Save where I spend" is on. `after`
+     * runs once it is in the queue. False when it was not kept.
+     */
+    fun keep(ctx: Context, pkg: String, title: String, text: String, at: Long, after: () -> Unit = {}): Boolean {
       val all = "$title $text"
       if (!AMOUNT.containsMatchIn(all)) return false
       if (pkg !in BANKS && !MONEY.containsMatchIn(all)) return false
       val id = hash("$pkg|${at / 60_000}|$text")
-      val line = JSONObject()
-        .put("id", id)
-        .put("pkg", pkg)
-        .put("title", title.take(120))
-        .put("text", text.take(2000))
-        .put("at", at)
-        .toString()
-      append(ctx, id, line)
+      synchronized(recent) {
+        if (!recent.add(id)) return false
+        if (recent.size > 300) recent.remove(recent.first())
+      }
+      fun write(loc: Location?) {
+        val o = JSONObject()
+          .put("id", id)
+          .put("pkg", pkg)
+          .put("title", title.take(120))
+          .put("text", text.take(2000))
+          .put("at", at)
+        // Only a place from the time of the alert: one taken much later would be somewhere else.
+        if (loc != null && Math.abs(System.currentTimeMillis() - at) < 10 * 60 * 1000) {
+          o.put("lat", loc.latitude).put("lng", loc.longitude)
+        }
+        append(ctx, id, o.toString())
+        after()
+      }
+      if (Notifier.prefs(ctx).getBoolean("place", false) && Place.allowed(ctx)) Place.get(ctx, 8_000) { write(it) } else write(null)
       return true
     }
 

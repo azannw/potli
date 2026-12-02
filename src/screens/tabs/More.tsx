@@ -62,6 +62,33 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     }
   };
 
+  // Save where I spend: location while Potli is open; for bank alerts that come
+  // while it is closed, Android also needs "Allow all the time".
+  const togglePlace = async (on: boolean) => {
+    if (!on) {
+      setSettings({ place: false });
+      return;
+    }
+    if (Platform.OS !== 'android') return;
+    const fine = PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION;
+    const coarse = PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION;
+    const res = await PermissionsAndroid.requestMultiple([fine, coarse]).catch(() => null);
+    if (!res || (res[fine] !== 'granted' && res[coarse] !== 'granted')) {
+      Alert.alert('Location is off for Potli', 'Allow location in the phone settings to save where you spend.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open settings', onPress: () => Native?.openAppInfo?.() },
+      ]);
+      return;
+    }
+    setSettings({ place: true });
+    if (s.capture && (await Native?.locationAccess?.()) === 'foreground') {
+      Alert.alert('Bank alerts too?', 'Alerts often come while Potli is closed. To save their place as well, choose Allow all the time.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Choose', onPress: () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACCESS_BACKGROUND_LOCATION).catch(() => {}) },
+      ]);
+    }
+  };
+
   const toggleCapture = async (on: boolean) => {
     if (!on) {
       setSettings({ capture: false });
@@ -207,6 +234,15 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             onPress={() => toggleCapture(!s.capture)}
             right={<Switch on={!!s.capture} onChange={toggleCapture} a11y="Record from notifications" />}
           />
+          <Item
+            label="Save where I spend"
+            sub="The place goes with each entry, on this phone only"
+            onPress={() => togglePlace(!s.place)}
+            right={<Switch on={!!s.place} onChange={togglePlace} a11y="Save where I spend" />}
+          />
+        </Box>
+        <Box>
+          <Item label="PC Manager" sub="Use Potli on a computer over Wi-Fi" chevron onPress={() => navigation.navigate('Pc')} />
         </Box>
         <Box>
           <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { C, F } from '../theme';
-import { Big, Empty, Head, Nav, Row, Screen, T, Track } from '../ui';
+import { Big, Button, Empty, Footer, Head, Nav, Row, Screen, T, Track } from '../ui';
 import { setBudget, useBook } from '../book/store';
 import { budgetView, periodAt, today } from '../book/calc';
 import { useFmt, useNames } from '../parts';
@@ -73,7 +73,7 @@ export default function Budget({ navigation }: Props<'Budget'>) {
         sub={`${p.label}${p.range ? ` · ${p.range}` : ''}`}
         right={
           editing
-            ? [{ icon: 'ok', a11y: 'Done', primary: true, onPress: finish }]
+            ? []
             : view
               ? [{ icon: 'pen', a11y: 'Edit budget', onPress: startEdit }]
               : []
@@ -91,6 +91,9 @@ export default function Budget({ navigation }: Props<'Budget'>) {
               <Row key={c.id} title={c.name} sub={c.hidden ? 'Hidden' : undefined} right={amountInput(c.id, c.name)} last={i === cats.length - 1} />
             ))}
           </ScrollView>
+          <Footer>
+            <Button label="Save budget" onPress={finish} style={{ flex: 1 }} />
+          </Footer>
         </KeyboardAvoidingView>
       ) : !view ? (
         <Empty title="No budget yet" action={{ label: 'Set a budget', onPress: startEdit }} />

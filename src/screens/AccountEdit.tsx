@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
-import { Box, Choices, Field, Input, Item, Label, Nav, Screen, Sheet, Switch, T, s as ui } from '../ui';
+import { Box, Button, Choices, Field, Footer, Input, Item, Label, Nav, s as ui, Screen, Sheet, Switch, T } from '../ui';
 import { accountInUse, deleteAccount, saveAccount, useBook } from '../book/store';
 import { ACCOUNT_GROUPS, type AccountGroup } from '../book/model';
 import { parseSigned, typingSigned } from '../money';
@@ -63,7 +63,6 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
       <Nav
         left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title={existing ? 'Edit account' : 'New account'}
-        right={[{ icon: 'ok', a11y: 'Save', primary: true, disabled: !canSave, onPress: save }]}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 32 }}>
@@ -127,6 +126,9 @@ export default function AccountEdit({ navigation, route }: Props<'AccountEdit'>)
             </Box>
           ) : null}
         </ScrollView>
+        <Footer>
+          <Button label="Save" onPress={save} disabled={!canSave} style={{ flex: 1 }} />
+        </Footer>
       </KeyboardAvoidingView>
       <Sheet open={sheet === 'group'} onClose={() => setSheet(null)} title="Type">
         <Choices

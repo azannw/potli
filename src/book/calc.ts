@@ -368,7 +368,7 @@ export const everyLabel = (e: Every) =>
 export function matches(t: Txn, q: string, names: { cat: (id?: string) => string; account: (id: string) => string }) {
   if (!q) return true;
   const needle = q.toLowerCase();
-  const hay = [t.note, names.cat(t.cat), names.account(t.account), t.to ? names.account(t.to) : '', t.split?.group ?? '']
+  const hay = [t.note, names.cat(t.cat), names.account(t.account), t.to ? names.account(t.to) : '', t.split?.group ?? '', t.place?.name ?? '']
     .join(' ')
     .toLowerCase();
   if (hay.includes(needle)) return true;

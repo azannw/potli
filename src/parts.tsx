@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
-import { Check, Icon, Potli, Row, Sheet, T, Tabs } from './ui';
+import { Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs } from './ui';
 import { useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
@@ -76,6 +76,8 @@ export function txnSub(t: Txn, n: Names, opts: { date?: boolean; account?: boole
   }
   if (t.split) bits.push(t.split.group);
   if (t.repeat) bits.push('Repeats');
+  // Where it was spent: the neighbourhood is enough in a list ("Main Market").
+  if (t.place?.name) bits.push(t.place.name.split(',')[0]);
   return bits.join(' · ');
 }
 
@@ -374,29 +376,66 @@ export function MonthSheet({
 }
 
 /** The title used on Activity and Stats: "December 2026" with a small arrow; opens MonthSheet. */
-export function MonthTitle({ label, year, range, onPress }: { label: string; year: number; range?: string; onPress: () => void }) {
+/**
+ * The month at the top of Activity and Stats, in the middle: an arrow on each
+ * side changes it in one tap, a tap on the name opens the month picker. One
+ * slot on each side for an icon or a word; both slots are the same width, so
+ * the month stays centred.
+ */
+export function MonthBar({
+  label,
+  year,
+  range,
+  onPrev,
+  onNext,
+  onPick,
+  left,
+  right,
+  side = 48,
+  unit = 'month',
+}: {
+  label: string;
+  year?: number | string;
+  range?: string;
+  onPrev: () => void;
+  onNext: () => void;
+  onPick: () => void;
+  left?: React.ReactNode;
+  right?: React.ReactNode;
+  side?: number;
+  unit?: 'month' | 'year';
+}) {
   return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={6}
-      accessibilityRole="button"
-      accessibilityLabel={`${label} ${year}. Change month`}
-      style={({ pressed }) => [{ alignSelf: 'flex-start' }, pressed && { opacity: 0.6 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-        <T v="root">{label}</T>
-        <T v="sub" style={{ fontSize: 14 }}>
-          {year}
-        </T>
-        <View style={{ alignSelf: 'center', marginLeft: -2 }}>
-          <Icon name="down" size={16} color={C.fg3} />
-        </View>
+    <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 }}>
+      <View style={{ width: side, alignItems: 'flex-start' }}>{left}</View>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+        <IconBtn icon="chevL" a11y={`Previous ${unit}`} onPress={onPrev} />
+        <Pressable
+          onPress={onPick}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}${year ? ` ${year}` : ''}. Pick a ${unit}`}
+          style={({ pressed }) => [{ alignItems: 'center', paddingHorizontal: 4, minWidth: 0, flexShrink: 1 }, pressed && { opacity: 0.6 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+            <T v="root" lines={1}>
+              {label}
+            </T>
+            {year ? (
+              <T v="sub" style={{ fontSize: 14 }}>
+                {year}
+              </T>
+            ) : null}
+          </View>
+          {range ? (
+            <T v="label" style={{ marginTop: -2 }}>
+              {range}
+            </T>
+          ) : null}
+        </Pressable>
+        <IconBtn icon="chevR" a11y={`Next ${unit}`} onPress={onNext} />
       </View>
-      {range ? (
-        <T v="label" style={{ marginTop: -2 }}>
-          {range}
-        </T>
-      ) : null}
-    </Pressable>
+      <View style={{ width: side, alignItems: 'flex-end' }}>{right}</View>
+    </View>
   );
 }
 

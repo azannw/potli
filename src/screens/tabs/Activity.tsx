@@ -2,11 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import { FlatList, PanResponder, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C } from '../../theme';
-import { Empty, Fab, Figures, Head, Icon, Nav, Potli, Screen, T, Tap } from '../../ui';
-import { didLoadFail, setSettings, useBook, useToday } from '../../book/store';
+import { Empty, Fab, Figures, Head, Icon, IconBtn, Potli, Screen, T, Tap } from '../../ui';
+import { didLoadFail, useBook, useToday } from '../../book/store';
 import type { Txn } from '../../book/model';
 import { byDay, dayHead, inRange, periodAt, shiftPeriod, monthFigures, counts, statAmount, parts, namedPeriod, monthDiff } from '../../book/calc';
-import { CalendarGrid, compact, MonthSheet, MonthTitle, TxnRow, useFmt } from '../../parts';
+import { CalendarGrid, compact, MonthBar, MonthSheet, TxnRow, useFmt } from '../../parts';
 import type { Stack, TabKey } from '../../nav';
 
 /** A small line under the month's figures: what came in from before, or was paid from savings. */
@@ -151,21 +151,24 @@ export default function Activity({
 
   return (
     <Screen>
-      <Nav
-        root
-        titleNode={<MonthTitle label={p.label} year={p.year} range={p.range} onPress={() => setPicker(true)} />}
-        right={[
-          { icon: 'search', a11y: 'Search', onPress: () => navigation.navigate('Search') },
-          { icon: hide ? 'eyeOff' : 'eye', a11y: hide ? 'Show amounts' : 'Hide amounts', onPress: () => setSettings({ hide: !hide }) },
-          {
-            icon: view === 'list' ? 'cal' : 'list',
-            a11y: view === 'list' ? 'Calendar' : 'List',
-            onPress: () => {
+      <MonthBar
+        label={p.label}
+        year={p.year}
+        range={p.range}
+        onPrev={() => shift(-1)}
+        onNext={() => shift(1)}
+        onPick={() => setPicker(true)}
+        left={<IconBtn icon="search" a11y="Search" onPress={() => navigation.navigate('Search')} />}
+        right={
+          <IconBtn
+            icon={view === 'list' ? 'cal' : 'list'}
+            a11y={view === 'list' ? 'Calendar' : 'List'}
+            onPress={() => {
               setView(view === 'list' ? 'cal' : 'list');
               setPicked(null);
-            },
-          },
-        ]}
+            }}
+          />
+        }
       />
       <View style={{ flex: 1 }} {...swipe.panHandlers}>
         <FlatList

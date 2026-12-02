@@ -9,7 +9,7 @@
 //   check    - money, but something is unsure (who sent it, which account, an
 //              entry you may have added yourself): it waits in a short list.
 //   ignored  - an OTP, an offer, a failed payment, a balance, a bill reminder.
-import type { Book, Settings, Txn } from './model';
+import type { Book, Place, Settings, Txn } from './model';
 
 export interface Capture {
   /** Same notification, same id: the phone hashes the app, its time and the text. */
@@ -21,6 +21,9 @@ export interface Capture {
   text: string;
   /** ms. The notification's own time, which stays the same when it is posted again. */
   at: number;
+  /** Where the phone was when it arrived (Save where I spend). */
+  lat?: number;
+  lng?: number;
 }
 
 export type Why = 'account' | 'unsure' | 'source' | 'maybeAdded' | 'currency' | 'reversal';
@@ -72,6 +75,8 @@ export interface Seen extends Read {
   why?: Why;
   /** The entry made from it. */
   txn?: string;
+  /** Where the phone was when it arrived. */
+  place?: Place;
 }
 
 export const KEEP_DAYS = 60;
@@ -579,7 +584,13 @@ export function merchantKey(name?: string): string | undefined {
 
 // Category by name, as Potli names them, from words in the shop's name.
 const CAT_WORDS: Array<[string, string[]]> = [
-  ['Food', ['foodpanda', 'kfc', 'mcdonald', 'mcdonalds', 'pizza', 'burger', 'cafe', 'restaurant', 'hardees', 'subway', 'dominos', 'cheezious', 'bakery', 'chai', 'biryani']],
+  [
+    'Food',
+    [
+      'foodpanda', 'kfc', 'mcdonald', 'mcdonalds', 'pizza', 'burger', 'cafe', 'restaurant', 'hardees', 'subway', 'dominos', 'cheezious',
+      'bakery', 'chai', 'chaye', 'biryani', 'dhaba', 'tikka', 'karahi', 'nihari', 'haleem', 'paratha', 'shawarma', 'samosa', 'kitchen', 'grill',
+    ],
+  ],
   ['Groceries', ['imtiaz', 'carrefour', 'metro', 'fatah', 'naheed', 'chase', 'grocer', 'grocery', 'mart', 'store', 'pandamart']],
   ['Transport', ['careem', 'uber', 'indrive', 'bykea', 'yango', 'metro bus', 'parking', 'toll', 'mtag']],
   ['Fuel', ['pso', 'shell', 'attock', 'total', 'petrol', 'fuel', 'filling', 'byco', 'hascol']],
@@ -632,10 +643,11 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
 
   const r = readCapture(c);
   if (r.ignore || !r.amount) return { seen: { ...base, state: 'ignored' } };
+  const place = capturePlace(c);
 
   const text = clean(c.title && !c.text.includes(c.title) ? `${c.title}: ${c.text}` : c.text).slice(0, 400);
   const hash = textHash(c.text);
-  const keep: Seen = { ...base, ...r, text, hash, state: 'check' };
+  const keep: Seen = { ...base, ...r, text, hash, state: 'check', ...(place ? { place } : {}) };
 
   if (findTwin(prior, c, r, hash)) return { seen: { ...base, ...r, hash, state: 'duplicate' } };
 
@@ -665,9 +677,17 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
     created: now,
     auto: c.id,
     fresh: true,
+    ...(place ? { place } : {}),
   };
   if (!txn.cat) delete txn.cat;
   return { seen: { ...keep, state: 'recorded', why: undefined, txn: txn.id }, txn };
+}
+
+function capturePlace(c: Capture): Place | undefined {
+  const { lat, lng } = c;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) return undefined;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return undefined;
+  return { lat, lng };
 }
 
 /** Old ones go: 60 days, at most 400, so the book stays small. Ignored ones keep no text at all. */
@@ -712,6 +732,10 @@ export function cleanSeen(raw: unknown): Seen[] {
     if (x.soft === true) row.soft = true;
     if (WHYS.includes(x.why)) row.why = x.why;
     if (okId(x.txn)) row.txn = x.txn;
+    const p = x.place;
+    if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180) {
+      row.place = { lat: p.lat, lng: p.lng, ...(typeof p.name === 'string' && p.name ? { name: p.name.slice(0, 80) } : {}) };
+    }
     out.push(row);
   }
   return out;
@@ -736,7 +760,12 @@ export function parseQueue(raw: string | null | undefined): Capture[] {
     try {
       const c = JSON.parse(line);
       if (okId(c.id) && typeof c.pkg === 'string' && typeof c.text === 'string' && typeof c.at === 'number') {
-        out.push({ id: c.id, pkg: c.pkg, title: typeof c.title === 'string' ? c.title : '', text: c.text.slice(0, 2000), at: c.at });
+        const cap: Capture = { id: c.id, pkg: c.pkg, title: typeof c.title === 'string' ? c.title : '', text: c.text.slice(0, 2000), at: c.at };
+        if (typeof c.lat === 'number' && typeof c.lng === 'number') {
+          cap.lat = c.lat;
+          cap.lng = c.lng;
+        }
+        out.push(cap);
       }
     } catch {
       // a half-written line: the next read has it whole

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { C, F } from '../theme';
-import { Box, Choices, Field, Item, Nav, Screen, Sheet, T, Tiles, toast } from '../ui';
+import { Box, Button, Choices, Field, Footer, Item, Nav, Screen, Sheet, T, Tiles, toast } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
 import { dayLabel, isoDay, parseRupees, plain, typingAmount } from '../money';
 import { addTxn, deleteTxn, updateTxn, useBook } from '../book/store';
@@ -109,10 +109,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
         left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title={id ? 'Edit payment' : 'New payment'}
         sub={group?.name}
-        right={[
-          ...(id ? [{ icon: 'trash' as const, a11y: 'Delete payment', onPress: remove }] : []),
-          { icon: 'ok' as const, a11y: 'Save', primary: true, disabled: !canSave, onPress: save },
-        ]}
+        right={id ? [{ icon: 'trash' as const, a11y: 'Delete payment', onPress: remove }] : []}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
@@ -151,6 +148,9 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
             </>
           ) : null}
         </ScrollView>
+        <Footer>
+          <Button label="Save" onPress={save} disabled={!canSave} style={{ flex: 1 }} />
+        </Footer>
       </KeyboardAvoidingView>
       <Sheet open={sheet === 'from' || sheet === 'to'} onClose={() => setSheet(null)} title={sheet === 'to' ? 'To' : 'From'}>
         <ScrollView style={{ maxHeight: 440 }}>

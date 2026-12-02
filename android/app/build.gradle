@@ -95,8 +95,8 @@ android {
         applicationId "com.azannw.split"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 9
-        versionName "0.7.0"
+        versionCode 10
+        versionName "0.8.0"
     }
     signingConfigs {
         debug {
@@ -139,6 +139,10 @@ dependencies {
     implementation("com.facebook.react:react-android")
     // App lock: fingerprint, face or the phone PIN.
     implementation("androidx.biometric:biometric:1.1.0")
+    // Save where I spend: one quick location fix per entry.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    // PC Manager: the small web server the computer talks to over Wi-Fi.
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

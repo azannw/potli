@@ -20,16 +20,27 @@ class SmsReceiver : BroadcastReceiver() {
       if (!Notifier.prefs(ctx).getBoolean("capture", false)) return
       val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
       val now = System.currentTimeMillis()
-      var kept = false
       // A long text arrives in parts: put each sender's parts back together.
-      for ((from, msgs) in parts.filterNotNull().groupBy { it.displayOriginatingAddress ?: it.originatingAddress ?: "" }) {
+      val texts = parts.filterNotNull().groupBy { it.displayOriginatingAddress ?: it.originatingAddress ?: "" }.mapNotNull { (from, msgs) ->
         val text = msgs.joinToString("") { it.displayMessageBody ?: it.messageBody ?: "" }.trim()
-        if (text.isEmpty()) continue
+        if (text.isEmpty()) return@mapNotNull null
         val sent = msgs.maxOf { it.timestampMillis }
-        val at = if (sent > 0 && abs(sent - now) < 6L * 60 * 60 * 1000) sent else now
-        kept = MoneyListener.keep(ctx, "sms", from, text, at) || kept
+        Triple(from, text, if (sent > 0 && abs(sent - now) < 6L * 60 * 60 * 1000) sent else now)
       }
-      if (kept) MoneyListener.wake()
+      // The place can take a few seconds: keep the receiver alive until each text is queued.
+      val pending = goAsync()
+      var left = texts.size
+      fun one() {
+        left -= 1
+        if (left <= 0) {
+          MoneyListener.wake()
+          pending.finish()
+        }
+      }
+      if (texts.isEmpty()) pending.finish()
+      for ((from, text, at) in texts) {
+        if (!MoneyListener.keep(ctx, "sms", from, text, at) { one() }) one()
+      }
     } catch (_: Throwable) {
       // A text we cannot read is skipped, never a crash.
     }

@@ -55,7 +55,7 @@ export default function Accounts({ navigation }: { navigation: NativeStackNaviga
         right={[{ icon: 'plus', a11y: 'New account', onPress: () => navigation.navigate('AccountEdit') }]}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 4, alignItems: 'center' }}>
           <T v="label">Net worth</T>
           <Big value={money(nw.net)} />
         </View>

@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.ActivityEventListener
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -49,7 +50,64 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
 
   override fun invalidate() {
     if (MoneyListener.live === ctx) MoneyListener.live = null
+    stopPc()
     super.invalidate()
+  }
+
+  // ------------------------------------------------------------ PC Manager
+
+  private var pc: PcServer? = null
+
+  /** Starts the server on the first free port from 8890: { ip, port, code }, or rejects with "wifi". */
+  @ReactMethod
+  fun pcStart(promise: Promise) {
+    val ip = PcServer.wifiAddress(ctx)
+    if (ip == null) {
+      promise.reject("wifi", "Not on Wi-Fi")
+      return
+    }
+    stopPc()
+    for (port in 8890..8899) {
+      try {
+        val s = PcServer(ctx, port)
+        s.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, true)
+        pc = s
+        keepScreenOn(true)
+        val m = Arguments.createMap()
+        m.putString("ip", ip)
+        m.putInt("port", port)
+        m.putString("code", s.code)
+        promise.resolve(m)
+        return
+      } catch (_: Exception) {
+        // port in use: the next one
+      }
+    }
+    promise.reject("port", "No free port")
+  }
+
+  @ReactMethod
+  fun pcStop() = stopPc()
+
+  /** The app's answer to one request from the computer. */
+  @ReactMethod
+  fun pcReply(id: Int, status: Int, body: String) {
+    pc?.reply(id, status, body)
+  }
+
+  private fun stopPc() {
+    pc?.stop()
+    pc = null
+    keepScreenOn(false)
+  }
+
+  // The computer can only talk to Potli while the phone is awake with this screen open.
+  private fun keepScreenOn(on: Boolean) {
+    val act = ctx.currentActivity ?: return
+    UiThreadUtil.runOnUiThread {
+      if (on) act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
   }
 
   override fun getName() = "Hisaab"
@@ -215,6 +273,7 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     fun int(k: String, d: Int) = if (info.hasKey(k) && !info.isNull(k)) info.getInt(k) else d
     e.putBoolean("quickAdd", bool("quickAdd"))
     e.putBoolean("capture", bool("capture"))
+    e.putBoolean("place", bool("place"))
     e.putString("lastLogged", str("lastLogged"))
     e.putBoolean("reminder", bool("reminder"))
     e.putInt("hour", int("hour", 21))
@@ -265,6 +324,38 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     } catch (_: Exception) {
       ctx.startActivity(list)
     }
+  }
+
+  // ------------------------------------------------------------ save where I spend
+
+  /** Where the phone is now, with a short name when the geocoder finds one; null without permission or a fix. */
+  @ReactMethod
+  fun placeNow(promise: Promise) {
+    Place.get(ctx, 9_000) { loc ->
+      if (loc == null) {
+        promise.resolve(null)
+        return@get
+      }
+      Place.name(ctx, loc.latitude, loc.longitude) { name ->
+        val m = Arguments.createMap()
+        m.putDouble("lat", loc.latitude)
+        m.putDouble("lng", loc.longitude)
+        if (name != null) m.putString("name", name)
+        promise.resolve(m)
+      }
+    }
+  }
+
+  /** A short name for a saved place (bank alerts save the spot first, the name later). */
+  @ReactMethod
+  fun placeName(lat: Double, lng: Double, promise: Promise) {
+    Place.name(ctx, lat, lng) { promise.resolve(it) }
+  }
+
+  /** "none", "foreground" (while Potli is open) or "always" (bank alerts too). */
+  @ReactMethod
+  fun locationAccess(promise: Promise) {
+    promise.resolve(if (!Place.allowed(ctx)) "none" else if (Place.always(ctx)) "always" else "foreground")
   }
 
   /** App info, where "Allow restricted settings" lives for an app installed from a file. */

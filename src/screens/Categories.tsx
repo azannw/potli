@@ -7,6 +7,8 @@ import type { Category, CatKind } from '../book/model';
 import type { Props } from '../nav';
 
 const actStyle = { width: 56, height: 48, borderRadius: 14, backgroundColor: C.s2 };
+// Each button has its word under it: an icon alone left people guessing.
+const actCol = { alignItems: 'center' as const, gap: 6 };
 
 export default function Categories({ navigation, route }: Props<'Categories'>) {
   const book = useBook();
@@ -91,6 +93,7 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
           {current ? (
             <>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+                <View style={actCol}>
                 <IconBtn
                   icon="arrowUp"
                   kind="tile"
@@ -100,6 +103,9 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
                   style={actStyle}
                   onPress={() => (keepName(), moveCategory(current.id, -1))}
                 />
+                  <T v="label">Up</T>
+                </View>
+                <View style={actCol}>
                 <IconBtn
                   icon="arrowDown"
                   kind="tile"
@@ -109,6 +115,9 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
                   style={actStyle}
                   onPress={() => (keepName(), moveCategory(current.id, 1))}
                 />
+                  <T v="label">Down</T>
+                </View>
+                <View style={actCol}>
                 <IconBtn
                   icon={current.hidden ? 'eye' : 'eyeOff'}
                   kind="tile"
@@ -121,6 +130,9 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
                     setEdit(null);
                   }}
                 />
+                  <T v="label">{current.hidden ? 'Show' : 'Hide'}</T>
+                </View>
+                <View style={actCol}>
                 <IconBtn
                   icon="trash"
                   kind="tile"
@@ -145,6 +157,8 @@ export default function Categories({ navigation, route }: Props<'Categories'>) {
                     ]);
                   }}
                 />
+                  <T v="label">Delete</T>
+                </View>
               </View>
             </>
           ) : null}

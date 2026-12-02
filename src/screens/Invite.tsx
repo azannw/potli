@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, Share, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { C, F } from '../theme';
-import { Button, Field, Icon, Label, Nav, Row, Screen, Sheet, T } from '../ui';
+import { Button, Field, Footer, Icon, Label, Nav, Row, Screen, Sheet, T } from '../ui';
 import { addMember, currentUid, useGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -39,7 +39,6 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
       <Nav
         back={fresh ? undefined : () => navigation.goBack()}
         title={fresh ? group?.name ?? 'Your group' : 'Invite'}
-        right={fresh ? [{ icon: 'ok', a11y: 'Done', primary: true, onPress: () => navigation.replace('Group', { gid, name: group?.name }) }] : []}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <View
@@ -86,6 +85,11 @@ export default function Invite({ navigation, route }: Props<'Invite'>) {
           />
         ) : null}
       </ScrollView>
+      {fresh ? (
+        <Footer>
+          <Button label="Open the group" onPress={() => navigation.replace('Group', { gid, name: group?.name })} style={{ flex: 1 }} />
+        </Footer>
+      ) : null}
       <Sheet open={adding} onClose={() => setAdding(false)} title="Add a person" right={{ icon: 'ok', a11y: 'Add', primary: true, disabled: !newName.trim() || taken, onPress: add }} keyboard>
         <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
           <Field

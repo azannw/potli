@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { C } from '../theme';
-import { Field, Icon, InputRef, Label, Nav, Screen, T, Tap } from '../ui';
+import { Button, Field, Footer, Icon, InputRef, Label, Nav, Screen, T, Tap } from '../ui';
 import { createGroup } from '../data';
 import type { Props } from '../nav';
 
@@ -59,7 +59,6 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
       <Nav
         left={{ icon: 'x', a11y: 'Close', onPress: () => navigation.goBack() }}
         title="New group"
-        right={[{ icon: 'ok', a11y: 'Create the group', primary: true, disabled: !ready, onPress: create }]}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
@@ -126,6 +125,9 @@ export default function NewGroup({ navigation }: Props<'NewGroup'>) {
             </T>
           ) : null}
         </ScrollView>
+        <Footer>
+          <Button label="Create group" onPress={create} disabled={!ready} style={{ flex: 1 }} />
+        </Footer>
       </KeyboardAvoidingView>
     </Screen>
   );

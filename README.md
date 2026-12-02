@@ -14,6 +14,8 @@ Your money (stored on the phone only):
 - Repeat an entry every day, week, month or year. Save an entry to add it again with one tap.
 - Add an entry from the notification shade.
 - Record entries from bank and wallet alerts and bank texts (SMS). Unclear ones wait in a short list to check. Nothing leaves the phone.
+- Save where you spend: each entry can keep the place it happened, from the phone's location. It stays on the phone.
+- PC Manager: see and type entries in a browser on a computer on the same Wi-Fi, after a 4-digit code. The phone keeps the only copy.
 - Set the day your month starts, for example the day you get your salary.
 - Mark an expense as paid from savings. It does not count against the month or the budget.
 - Carry over what is left at the end of a month to the next month.

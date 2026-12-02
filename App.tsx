@@ -38,6 +38,7 @@ import Expense from './src/screens/Expense';
 import Settle from './src/screens/Settle';
 import Pay from './src/screens/Pay';
 import Check from './src/screens/Check';
+import Pc from './src/screens/Pc';
 
 const Nav = createNativeStackNavigator<Stack>();
 const nav = createNavigationContainerRef<Stack>();
@@ -326,6 +327,7 @@ export default function App() {
                 <Nav.Screen name="Settle" component={Settle} />
                 <Nav.Screen name="Pay" component={Pay} options={{ animation: 'slide_from_bottom' }} />
                 <Nav.Screen name="Check" component={Check} />
+                <Nav.Screen name="Pc" component={Pc} />
               </Nav.Navigator>
             </NavigationContainer>
             <ToastHost />

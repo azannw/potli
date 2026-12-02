@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { C, F } from '../theme';
 import {
   Box,
@@ -30,6 +30,7 @@ import {
   deleteSaved,
   deleteTxn,
   markOpened,
+  Native,
   resolveCapture,
   restoreTxn,
   stopRepeat,
@@ -37,7 +38,7 @@ import {
   useBook,
   MAX_PAISA,
 } from '../book/store';
-import type { Category, Draft, Every, Kind, Txn } from '../book/model';
+import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
 import { addDays, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
@@ -139,6 +140,29 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [every, setEvery] = useState<Every | null>(null);
   // Paid with money kept from earlier months: spending, but not this month's.
   const [fromSavings, setFromSavings] = useState(!!existing?.savings);
+  // Where it happened: the saved one when editing, else the phone's location now
+  // (Save where I spend). A place found now only fits an entry for today.
+  const [place, setPlace] = useState<Place | undefined>(existing ? existing.place : fromCap?.place);
+  const [placeIsNow, setPlaceIsNow] = useState(false);
+  useEffect(() => {
+    if (existing || fromCap?.place || !book.settings.place || !Native?.placeNow) return;
+    let live = true;
+    Native.placeNow()
+      .then((p) => {
+        if (live && p) {
+          setPlace(p);
+          setPlaceIsNow(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const shownPlace = place && (!placeIsNow || date === now) ? place : undefined;
+  const openMap = (p: Place) =>
+    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`).catch(() => {});
   const [split, setSplit] = useState<SplitState | null>(null);
   const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved'>(null);
   const [splitOpen, setSplitOpen] = useState(false);
@@ -262,6 +286,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       note: note.trim(),
       ...(kind === 'transfer' ? { to } : { cat }),
       ...(kind === 'expense' && fromSavings && !existing?.adjust ? { savings: true } : {}),
+      ...(shownPlace ? { place: shownPlace } : {}),
     };
     if (kind === 'expense' && split && splitGroup && me && splitResult?.ok) {
       const title = (note.trim() || names.cat(cat)).slice(0, 60);
@@ -296,6 +321,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       const next: Txn = { ...existing, ...base };
       if (!base.split) delete next.split;
       if (!base.savings) delete next.savings;
+      if (!base.place) delete next.place;
       if (next.kind === 'transfer') delete next.cat;
       else delete next.to;
       updateTxn(next);
@@ -475,6 +501,31 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               returnKeyType="done"
               accessibilityLabel="Note"
             />
+            {shownPlace ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, marginTop: 2 }}>
+                <Pressable
+                  onPress={() => openMap(shownPlace)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${shownPlace.name ?? 'Place'}. Open in Maps`}
+                  hitSlop={6}
+                  style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }, pressed && { opacity: 0.6 }]}>
+                  <Icon name="pin" size={16} color={C.fg3} />
+                  <T v="sub" lines={1} style={{ color: C.fg2, flexShrink: 1 }}>
+                    {shownPlace.name ?? 'Place saved'}
+                  </T>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setPlace(undefined);
+                    setPlaceIsNow(false);
+                  }}
+                  accessibilityLabel="Leave the place out"
+                  hitSlop={8}
+                  style={({ pressed }) => [{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 }, pressed && { backgroundColor: C.s1 }]}>
+                  <Icon name="x" size={16} color={C.fg3} />
+                </Pressable>
+              </View>
+            ) : null}
             {origin?.text ? (
               <T v="sub" lines={2} style={{ color: C.fg3, paddingTop: 8 }}>
                 {origin.text}
@@ -500,10 +551,14 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             )}
           </View>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
+          <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 }}>
             <Opt wide icon={(c) => <Icon name="cal" size={18} color={c} />} label={dateLabel} a11y={`Date: ${dateLabel}`} onPress={() => setSheet('date')} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
             {kind === 'expense' && !existing?.pay ? (
               <Opt
+                fill
+                name="Split"
                 icon={(c) => <Icon name="split" size={19} color={c} />}
                 label={split && splitGroup ? splitGroup.name : splitUnavailable ? linked!.group : undefined}
                 a11y={split && splitGroup ? `Split with ${splitGroup.name}` : 'Split with a group'}
@@ -514,6 +569,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             {editing ? (
               rule ? (
                 <Opt
+                  fill
+                  name="Repeat"
                   icon={(c) => <Icon name="repeat" size={19} color={c} />}
                   label={everyLabel(rule.every)}
                   a11y={`Repeats ${everyLabel(rule.every)}`}
@@ -523,6 +580,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               ) : null
             ) : (
               <Opt
+                fill
+                name="Repeat"
                 icon={(c) => <Icon name="repeat" size={19} color={c} />}
                 label={every ? everyLabel(every) : undefined}
                 a11y={every ? `Repeats ${everyLabel(every)}` : 'Repeat'}
@@ -533,6 +592,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             )}
             {kind === 'expense' && !existing?.adjust ? (
               <Opt
+                fill
+                name="Savings"
                 icon={(c) => <Potli size={18} color={c} />}
                 label={fromSavings ? 'Savings' : undefined}
                 a11y={fromSavings ? 'Paid from savings, on' : 'Paid from savings'}
@@ -799,21 +860,28 @@ const pickStyle = {
 function Opt({
   icon,
   label,
+  name,
   a11y,
   on,
   wide,
+  fill,
   onPress,
   disabled,
 }: {
   icon: (color: string) => React.ReactNode;
   label?: string;
+  /** The option's own word, shown while it is off (fill keys only). */
+  name?: string;
   a11y: string;
   on?: boolean;
   wide?: boolean;
+  /** Shares the row with the other options, with its word under no circumstance hidden. */
+  fill?: boolean;
   onPress: () => void;
   disabled?: boolean;
 }) {
-  const showLabel = wide || (on && !!label);
+  const showLabel = wide || fill || (on && !!label);
+  if (fill && !(on && label)) label = name;
   return (
     <Tap
       onPress={onPress}
@@ -831,8 +899,9 @@ function Opt({
           justifyContent: 'center',
           gap: 8,
         },
-        showLabel ? { paddingHorizontal: 14, maxWidth: wide ? undefined : 150 } : { width: 46 },
+        showLabel ? { paddingHorizontal: fill ? 8 : 14, maxWidth: wide || fill ? undefined : 150 } : { width: 46 },
         wide && { flexGrow: 1, flexBasis: 130, justifyContent: 'flex-start' },
+        fill && { flex: 1, minWidth: 0 },
         disabled && { opacity: 0.35 },
       ]}
       pressed={{ backgroundColor: on ? '#cfd0d4' : C.s2 }}>

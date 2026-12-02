@@ -33,7 +33,7 @@ export default function Groups({ navigation }: { navigation: NativeStackNavigati
   const right =
     uid && !loading && groups.length
       ? [
-          { icon: 'join' as const, a11y: 'Join with a code', onPress: () => navigation.navigate('Join') },
+          { label: 'Join', onPress: () => navigation.navigate('Join') },
           { icon: 'plus' as const, a11y: 'New group', onPress: () => navigation.navigate('NewGroup') },
         ]
       : [];

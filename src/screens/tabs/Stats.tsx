@@ -3,10 +3,10 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { F } from '../../theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C } from '../../theme';
-import { Choices, Donut, Empty, Fab, Head, Icon, Nav, Row, Screen, Sheet, T, Tabs, Track } from '../../ui';
+import { Choices, Donut, Empty, Fab, Head, Icon, Row, Screen, Sheet, T, Tabs, Tap, Track } from '../../ui';
 import { useBook, useToday } from '../../book/store';
 import { budgetView, byCategory, monthDiff, namedPeriod, parts, periodAt, shiftPeriod, totals } from '../../book/calc';
-import { MonthSheet, MonthTitle, useFmt, useNames } from '../../parts';
+import { MonthBar, MonthSheet, useFmt, useNames } from '../../parts';
 import type { Stack } from '../../nav';
 
 export default function Stats({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
@@ -68,22 +68,34 @@ export default function Stats({ navigation }: { navigation: NativeStackNavigatio
 
   const budget = useMemo(() => (range === 'month' && kind === 'expense' ? budgetView(book.budget, book.txns, p, now) : null), [book, range, kind, p, now]);
 
-  const title =
-    range === 'month' ? (
-      <MonthTitle label={p.label} year={p.year} range={p.range} onPress={() => setPicker(true)} />
-    ) : (
-      <Pressable onPress={() => setPicker(true)} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <T v="root">{year}</T>
-        <Icon name="down" size={16} color={C.fg3} />
-      </Pressable>
-    );
+  const thisYear = +now.slice(0, 4);
+  const step = (n: number) => {
+    if (range === 'month') setOffset((o) => o + n);
+    else setYearPick(year + n === thisYear ? null : year + n);
+  };
 
   return (
     <Screen>
-      <Nav
-        root
-        titleNode={title}
-        right={[{ label: range === 'month' ? 'Month' : 'Year', onPress: () => setRangeSheet(true) }]}
+      <MonthBar
+        label={range === 'month' ? p.label : String(year)}
+        year={range === 'month' ? p.year : undefined}
+        range={range === 'month' ? p.range : undefined}
+        unit={range}
+        side={68}
+        onPrev={() => step(-1)}
+        onNext={() => step(1)}
+        onPick={() => setPicker(true)}
+        right={
+          <Tap
+            onPress={() => setRangeSheet(true)}
+            a11y={`Showing a ${range}. Change`}
+            scale={0.95}
+            style={{ height: 44, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 2 }}
+            pressed={{ backgroundColor: C.s1 }}>
+            <T style={{ color: C.fg2, fontSize: 15 }}>{range === 'month' ? 'Month' : 'Year'}</T>
+            <Icon name="down" size={14} color={C.fg3} />
+          </Tap>
+        }
       />
       <Tabs
         tabs={[
