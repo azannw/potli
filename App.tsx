@@ -37,6 +37,7 @@ import Group from './src/screens/Group';
 import Expense from './src/screens/Expense';
 import Settle from './src/screens/Settle';
 import Pay from './src/screens/Pay';
+import Entry from './src/screens/Entry';
 import Check from './src/screens/Check';
 import Pc from './src/screens/Pc';
 import About from './src/screens/About';
@@ -337,6 +338,7 @@ export default function App() {
                 <Nav.Screen name="Expense" component={Expense} options={{ animation: 'slide_from_bottom' }} />
                 <Nav.Screen name="Settle" component={Settle} />
                 <Nav.Screen name="Pay" component={Pay} options={{ animation: 'slide_from_bottom' }} />
+                <Nav.Screen name="Entry" component={Entry} />
                 <Nav.Screen name="Check" component={Check} />
                 <Nav.Screen name="Pc" component={Pc} />
                 <Nav.Screen name="About" component={About} />

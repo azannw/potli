@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { C, F } from '../theme';
-import { Big, Button, Empty, Fab, Figures, Head, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
+import { Big, Button, Empty, Fab, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs } from '../ui';
 import { currentUid, registerDevice, useEntries, useGroup } from '../data';
-import { balances, clock, dayLabel, Entry, isoDay, monthName, settleUp } from '../money';
+import { balances, Entry, settleUp } from '../money';
+import { DAYS, shortDate, weekday } from '../book/calc';
 import { useFmt } from '../parts';
 import { getBook, rememberGroup } from '../book/store';
 import type { Props } from '../nav';
@@ -22,21 +23,11 @@ function Hold({ show, children }: { show: boolean; children: React.ReactNode }) 
   );
 }
 
-/** The time it was added, when it was added on its own day: " · 5:40 pm". */
-const at = (e: Entry) => (e.createdAt && isoDay(new Date(e.createdAt)) === e.date ? ` · ${clock(e.createdAt)}` : '');
-
-/** Two lines on the right of a row: a small word over an amount, in one colour. */
-function Mine({ word, amount, color }: { word: string; amount?: string; color: string }) {
+/** A round badge on every row, so expenses and payments start at one edge. */
+function Badge({ icon }: { icon: 'split' | 'xfer' }) {
   return (
-    <View style={{ alignItems: 'flex-end' }}>
-      <T v="sub" lines={1} style={{ color, fontSize: 12 }}>
-        {word}
-      </T>
-      {amount ? (
-        <T lines={1} style={{ color, fontFamily: F.medium }}>
-          {amount}
-        </T>
-      ) : null}
+    <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={17} color={C.fg2} />
     </View>
   );
 }
@@ -88,11 +79,6 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const bal = useMemo(() => balances(members, entries), [members, entries]);
   const transfers = useMemo(() => settleUp(bal, members.map((m) => m.id)), [bal, members]);
 
-  const month = isoDay(new Date()).slice(0, 7);
-  const thisMonth = entries.filter((e) => e.type === 'expense' && e.date.startsWith(month));
-  const spent = thisMonth.reduce((s, e) => s + e.amount, 0);
-  const myPart = me ? thisMonth.reduce((s, e) => s + (e.type === 'expense' ? e.owed[me.id] ?? 0 : 0), 0) : 0;
-
   const name = (id: string) => (id === me?.id ? 'You' : members.find((m) => m.id === id)?.name ?? 'Someone');
   const obj = (id: string) => (id === me?.id ? 'you' : name(id));
 
@@ -128,13 +114,7 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const myBal = me ? bal[me.id] ?? 0 : 0;
   const max = Math.max(1, ...members.map((m) => Math.abs(bal[m.id] ?? 0)));
   const ordered = [...members].sort((a, b) => (a.id === me?.id ? -1 : b.id === me?.id ? 1 : (bal[b.id] ?? 0) - (bal[a.id] ?? 0)));
-  // Your own split opens straight in Add, where your account and share change with it.
-  const open = (e: Entry) => {
-    if (e.type === 'payment') return navigation.navigate('Pay', { gid, id: e.id });
-    const mine = getBook().txns.find((t) => t.split?.gid === gid && t.split.eid === e.id);
-    if (mine) navigation.navigate('Add', { id: mine.id });
-    else navigation.navigate('Expense', { gid, id: e.id });
-  };
+  const open = (e: Entry) => navigation.navigate('Entry', { gid, id: e.id });
 
   const balancesView = (
     <FlatList
@@ -182,65 +162,42 @@ export default function Group({ navigation, route }: Props<'Group'>) {
     />
   );
 
-  // What an expense means for you: blue, what the others owe you back; red, your part of
-  // what someone else paid; grey when you are not in it.
+  // What an expense means for you, as one signed number: + blue, what the others owe
+  // you back; - red, your part of what someone else paid. Nothing when it is not yours.
   const effect = (e: Entry) => {
-    if (e.type !== 'expense') return undefined;
-    if (!me) return r(e.amount);
+    if (e.type !== 'expense' || !me) return undefined;
     const mine = e.owed[me.id] ?? 0;
     if (e.paidBy === me.id) {
       const back = e.amount - mine;
-      return back > 0 ? <Mine word="you get back" amount={r(back)} color={C.income} /> : <Mine word="just you" color={C.fg3} />;
+      return back > 0 ? <T style={{ color: C.income }}>+ {f(back)}</T> : undefined;
     }
-    return mine > 0 ? <Mine word="you owe" amount={r(mine)} color={C.expense} /> : <Mine word="not yours" color={C.fg3} />;
+    return mine > 0 ? <T style={{ color: C.expense }}>− {f(mine)}</T> : undefined;
   };
 
   const expensesView = (
     <FlatList
       data={ready ? items : []}
       keyExtractor={(it) => (it.type === 'head' ? `h${it.date}` : it.e.id)}
-      ListHeaderComponent={
-        <Hold show={ready}>
-          <Figures
-            items={[
-              { label: `Spent in ${monthName(month + '-01')}`, value: f(spent) },
-              { label: 'Your part', value: f(myPart) },
-            ]}
-          />
-        </Hold>
-      }
       renderItem={({ item }) =>
         item.type === 'head' ? (
-          // A day band, as in Activity.
-          <Head
-            left={dayLabel(item.date)}
-            right={item.spent ? r(item.spent) : undefined}
-            style={{ backgroundColor: C.s1, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line3 }}
-          />
+          // A small date over each day, "WED, 3 DEC": no band, no lines.
+          <T style={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 4, fontSize: 12, letterSpacing: 0.6, color: C.fg3, fontFamily: F.medium }}>
+            {`${DAYS[weekday(item.date)]}, ${shortDate(item.date)}`.toUpperCase()}
+          </T>
         ) : item.e.type === 'expense' ? (
-          <Row
-            title={item.e.title}
-            sub={`${name(item.e.paidBy)} paid ${r(item.e.amount)}${at(item.e)}`}
-            value={effect(item.e)}
-            onPress={() => open(item.e)}
-            last={item.last}
-          />
+          <Row left={<Badge icon="split" />} title={item.e.title} sub={`${name(item.e.paidBy)} paid ${f(item.e.amount)}`} value={effect(item.e)} onPress={() => open(item.e)} last />
         ) : (
           <Row
-            left={
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: C.s2, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="xfer" size={16} color={C.fg2} />
-              </View>
-            }
+            left={<Badge icon="xfer" />}
             title={`${name(item.e.from)} paid ${obj(item.e.to)}`}
-            sub={`${item.e.note || 'Payment'}${at(item.e)}`}
-            value={r(item.e.amount)}
+            sub={item.e.note && item.e.note !== 'Payment' ? item.e.note : undefined}
+            value={<T>{f(item.e.amount)}</T>}
             onPress={() => open(item.e)}
-            last={item.last}
+            last
           />
         )
       }
-      ListEmptyComponent={ready ? <Empty title="No expenses yet" /> : undefined}
+      ListEmptyComponent={ready ? <Empty title="No payments yet" /> : undefined}
       contentContainerStyle={{ paddingBottom: 100 }}
     />
   );
@@ -257,7 +214,7 @@ export default function Group({ navigation, route }: Props<'Group'>) {
       <Tabs
         tabs={[
           { key: 'balances', label: 'Balances' },
-          { key: 'expenses', label: 'Expenses' },
+          { key: 'expenses', label: 'Payments' },
         ]}
         value={tab}
         onChange={setTab}

@@ -25,6 +25,8 @@ export type Stack = {
   // name, when known, draws the title before the group loads.
   Group: { gid: string; name?: string };
   Expense: { gid: string; id?: string };
+  // One group expense or payment, with who owes whom for it.
+  Entry: { gid: string; id: string };
   Settle: { gid: string };
   // from/to/amount come filled in from Settle up; empty for a payment typed by hand.
   Pay: { gid: string; from?: string; to?: string; amount?: number; id?: string };

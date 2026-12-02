@@ -39,12 +39,19 @@ const dm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
  * chip (Saturday blue, Sunday red), the month and year small, then what came in
  * (blue) and what went out (red) in two columns that line up down the list.
  */
-function DayHead({ date, inn, out, first }: { date: string; inn: number; out: number; first: boolean }) {
+/** A day's strip. Tapping it adds an entry on that day, as in Money Manager. */
+function DayHead({ date, inn, out, first, onPress }: { date: string; inn: number; out: number; first: boolean; onPress: () => void }) {
   const { f, r } = useFmt();
   const wd = weekday(date);
   const chip = wd === 0 ? C.expense : wd === 6 ? C.income : C.line2;
   return (
-    <View style={[day.head, !first && day.headTop]} accessible accessibilityLabel={`${+date.slice(8)} ${MONTHS[+date.slice(5, 7) - 1]}, in ${f(inn)}, out ${f(out)}`}>
+    <Pressable
+      onPress={onPress}
+      android_ripple={{ color: C.s2 }}
+      accessibilityRole="button"
+      accessibilityHint="Adds an entry on this day"
+      style={({ pressed }) => [day.head, !first && day.headTop, pressed && { opacity: 0.7 }]}
+      accessibilityLabel={`${+date.slice(8)} ${MONTHS[+date.slice(5, 7) - 1]}, in ${f(inn)}, out ${f(out)}`}>
       <Text style={day.num} maxFontSizeMultiplier={1.2}>
         {date.slice(8, 10)}
       </Text>
@@ -63,7 +70,7 @@ function DayHead({ date, inn, out, first }: { date: string; inn: number; out: nu
       <Text style={[day.fig, { color: C.expense }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
         {r(out)}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -348,7 +355,7 @@ export default function Activity({
               item.type === 'head' ? (
                 // One clear line between days and one under each day's strip; none
                 // between the entries of a day, and no gap, as in Money Manager.
-                <DayHead date={item.date} inn={item.in} out={item.out} first={item.first} />
+                <DayHead date={item.date} inn={item.in} out={item.out} first={item.first} onPress={() => navigation.navigate('Add', { date: item.date })} />
               ) : item.type === 'check' ? (
                 <CheckRow s={item.s} onPress={() => navigation.navigate('Add', { capture: item.s.id })} />
               ) : (

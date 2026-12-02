@@ -21,6 +21,10 @@ describe('whenLabel: the day and time on an entry form', () => {
     expect(whenLabel('2026-12-02', undefined, now)).toBe('2 Dec');
   });
 
+  it('a new entry on a picked day shows the time now', () => {
+    expect(whenLabel('2026-11-28', at(2026, 12, 2, 23, 27), now, true)).toBe('28 Nov, 11:27 pm');
+  });
+
   it('adds the year for another year', () => {
     expect(whenLabel('2025-12-31', undefined, now)).toBe('31 Dec 2025');
   });

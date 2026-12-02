@@ -139,7 +139,7 @@ export default function Pay({ navigation, route }: Props<'Pay'>) {
           <Box style={{ marginTop: 14 }}>
             <Item label="From" value={name(from)} chevron onPress={() => setSheet('from')} />
             <Item label="To" value={name(to)} chevron onPress={() => setSheet('to')} />
-            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
+            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()), undefined, !id)} chevron onPress={() => setSheet('date')} />
             <NoteRow value={note} onChange={setNote} />
           </Box>
           {involved ? (

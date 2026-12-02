@@ -54,10 +54,14 @@ export function shortDate(s: string, now = today()): string {
   return y === +now.slice(0, 4) ? `${d} ${MON[m - 1]}` : `${d} ${MON[m - 1]} ${y}`;
 }
 
-/** "2 Dec, 11:27 pm": the entry's day as a date (never "Today"), and its time when it was made on that day. */
-export function whenLabel(date: string, madeAt?: number, now = today()): string {
+/**
+ * "2 Dec, 11:27 pm": the entry's day as a date (never "Today"), and its time when it
+ * was made on that day. `anyDay` (a new entry) shows the time now on whatever day was
+ * picked, as Money Manager does.
+ */
+export function whenLabel(date: string, madeAt?: number, now = today(), anyDay = false): string {
   const day = shortDate(date, now);
-  return madeAt && today(new Date(madeAt)) === date ? `${day}, ${clock(madeAt)}` : day;
+  return madeAt && (anyDay || today(new Date(madeAt)) === date) ? `${day}, ${clock(madeAt)}` : day;
 }
 
 /** "Today", "Yesterday", or "Sun 30". */

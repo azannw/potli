@@ -482,7 +482,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const accountChoices = visibleAccounts.map((a) => ({ key: a.id, label: a.name, sub: f(bal[a.id] ?? 0) }));
 
   // The time it was added goes with its day: now for a new entry, the saved time for an old one.
-  const dateLabel = whenLabel(date, existing ? existing.created : Date.now(), now);
+  const dateLabel = whenLabel(date, existing ? existing.created : Date.now(), now, !existing);
 
   // ---------------------------------------------------------------- the screen
 

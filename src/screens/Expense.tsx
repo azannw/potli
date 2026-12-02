@@ -157,7 +157,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
           {/* As on your own entries: the note is the last line of the box, and the name in the list. */}
           <Box style={{ marginTop: 16 }}>
             <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
-            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()))} chevron onPress={() => setSheet('date')} />
+            <Item label="Date" value={whenLabel(date, existing?.createdAt ?? (id ? undefined : Date.now()), undefined, !id)} chevron onPress={() => setSheet('date')} />
             <NoteRow value={title} onChange={setTitle} maxLength={60} />
           </Box>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 16 }}>
