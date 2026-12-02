@@ -13,6 +13,7 @@ Your money (stored on the phone only):
 - Set a budget for the month or for a category. See how much you can spend each day.
 - Repeat an entry every day, week, month or year. Save an entry to add it again with one tap.
 - Add an entry from the notification shade.
+- Record entries from bank and wallet alerts and bank texts (SMS). Unclear ones wait in a short list to check. Nothing leaves the phone.
 - Set the day your month starts, for example the day you get your salary.
 - Mark an expense as paid from savings. It does not count against the month or the budget.
 - Carry over what is left at the end of a month to the next month.

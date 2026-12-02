@@ -29,6 +29,8 @@ import {
   addTxn,
   deleteSaved,
   deleteTxn,
+  markOpened,
+  resolveCapture,
   restoreTxn,
   stopRepeat,
   updateTxn,
@@ -42,6 +44,7 @@ import { DateSheet, namesOf, parseTyped, PeopleRows, useFmt } from '../parts';
 import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
+import { guessCat, resolveAccount } from '../book/capture';
 
 import { evalExpr, pressKey, showExpr } from '../book/keypad';
 
@@ -104,20 +107,35 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   };
 
   const saved = params.saved ? book.saved.find((s) => s.id === params.saved) : undefined;
-  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? params.kind ?? 'expense';
+  // A notification from the check list: what it said, ready to save.
+  const fromCap = params.capture ? book.captures?.find((s) => s.id === params.capture) : undefined;
+  // The notification behind this entry or this draft, shown under the note.
+  const origin = fromCap ?? (existing?.auto ? book.captures?.find((s) => s.id === existing.auto) : undefined);
+  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? fromCap?.kind ?? params.kind ?? 'expense';
   const start = defaultsFor(startKind);
+  const guessed = fromCap && startKind !== 'transfer' ? guessCat(book, { ...fromCap, kind: startKind }) : undefined;
+  const capCat = validCat(guessed, startKind) ? guessed : undefined;
+  const capAccount = fromCap ? resolveAccount(book, fromCap) : undefined;
 
   const [kind, setKind] = useState<Kind>(startKind);
-  const [expr, setExpr] = useState(existing ? toExpr(existing.amount) : saved ? toExpr(saved.t.amount) : '');
-  const [note, setNote] = useState(existing?.note ?? saved?.t.note ?? '');
+  const [expr, setExpr] = useState(
+    existing ? toExpr(existing.amount) : saved ? toExpr(saved.t.amount) : fromCap?.amount ? toExpr(fromCap.amount) : '',
+  );
+  const [note, setNote] = useState(existing?.note ?? saved?.t.note ?? fromCap?.merchant ?? '');
   const savedCat = saved && validCat(saved.t.cat, startKind) ? saved.t.cat : undefined;
   const savedAccount = saved && valid(saved.t.account) ? saved.t.account : undefined;
   const savedTo = saved && valid(saved.t.to) && saved.t.to !== (savedAccount ?? start.account) ? saved.t.to : undefined;
   // An entry being edited keeps exactly what it has, even no category.
-  const [cat, setCat] = useState<string | undefined>(existing ? existing.cat : savedCat ?? start.cat);
-  const [account, setAccount] = useState<string>(existing?.account ?? savedAccount ?? start.account);
+  const [cat, setCat] = useState<string | undefined>(existing ? existing.cat : savedCat ?? capCat ?? start.cat);
+  const [account, setAccount] = useState<string>(existing?.account ?? savedAccount ?? (valid(capAccount) ? capAccount! : start.account));
   const [to, setTo] = useState<string | undefined>(existing ? existing.to : savedTo ?? start.to);
-  const [date, setDate] = useState(existing?.date ?? params.date ?? now);
+  const [date, setDate] = useState(existing?.date ?? params.date ?? fromCap?.date ?? now);
+
+  // Opening an entry the phone recorded is seeing it: its dot goes.
+  useEffect(() => {
+    if (existing?.fresh) markOpened(existing.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [every, setEvery] = useState<Every | null>(null);
   // Paid with money kept from earlier months: spending, but not this month's.
   const [fromSavings, setFromSavings] = useState(!!existing?.savings);
@@ -284,7 +302,9 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     } else {
       let repeat: string | undefined;
       if (every && !split) repeat = addRepeat({ every, anchor: date, done: 1, t: draft() }).id;
-      addTxn({ ...base, ...(repeat ? { repeat } : {}) });
+      const made = addTxn({ ...base, ...(repeat ? { repeat } : {}) });
+      // From the check list: it leaves the list, and its bank's account and the shop's category are learned.
+      if (fromCap) resolveCapture(fromCap.id, made);
     }
     return true;
   };
@@ -455,6 +475,11 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               returnKeyType="done"
               accessibilityLabel="Note"
             />
+            {origin?.text ? (
+              <T v="sub" lines={2} style={{ color: C.fg3, paddingTop: 8 }}>
+                {origin.text}
+              </T>
+            ) : null}
           </View>
 
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>

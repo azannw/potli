@@ -6,7 +6,9 @@ export type TabKey = 'activity' | 'stats' | 'accounts' | 'groups' | 'more';
 export type Stack = {
   Main: { tab?: TabKey } | undefined;
   // New entry, or edit with id. `saved` fills it from a saved entry; `date` and `account` preset them.
-  Add: { kind?: Kind; id?: string; date?: string; account?: string; saved?: string } | undefined;
+  // `capture`: a notification from the check list, to add as an entry.
+  Add: { kind?: Kind; id?: string; date?: string; account?: string; saved?: string; capture?: string } | undefined;
+  Check: undefined;
   Cat: { cat: string; kind: CatKind; start: string };
   Account: { id: string };
   AccountEdit: { id?: string } | undefined;

@@ -113,9 +113,22 @@ export function TxnRow({
     if (t.split && !hide) valueSub = `of ${plain(t.amount)}`;
     muted = !!t.adjust;
   }
+  const title = txnTitle(t, n);
   return (
     <Row
-      title={txnTitle(t, n)}
+      title={
+        t.fresh ? (
+          // Added from a notification and not opened yet.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessible accessibilityLabel={`${title}, new`}>
+            <T lines={1} style={{ flexShrink: 1 }}>
+              {title}
+            </T>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.fg }} />
+          </View>
+        ) : (
+          title
+        )
+      }
       sub={txnSub(t, n, { date, account: !accountView })}
       value={
         t.savings ? (

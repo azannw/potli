@@ -1,0 +1,770 @@
+// Bank and wallet notifications into entries. Runs on the phone only: the
+// notification text never leaves it. The native side (MoneyListener.kt) keeps
+// a notification only if it shows an amount, and queues it; this file decides
+// what it is.
+//
+// Three outcomes for each one:
+//   recorded - a known bank or wallet, a clear direction, an amount in rupees:
+//              the entry is added with a dot until you open it.
+//   check    - money, but something is unsure (who sent it, which account, an
+//              entry you may have added yourself): it waits in a short list.
+//   ignored  - an OTP, an offer, a failed payment, a balance, a bill reminder.
+import type { Book, Settings, Txn } from './model';
+
+export interface Capture {
+  /** Same notification, same id: the phone hashes the app, its time and the text. */
+  id: string;
+  /** The app that posted it: a bank app, or the SMS app for a text message. */
+  pkg: string;
+  /** For a text message, the sender (HBL, 8287, a phone number). */
+  title: string;
+  text: string;
+  /** ms. The notification's own time, which stays the same when it is posted again. */
+  at: number;
+}
+
+export type Why = 'account' | 'unsure' | 'source' | 'maybeAdded' | 'currency' | 'reversal';
+
+export const WHY_LABEL: Record<Why, string> = {
+  account: 'Pick the account',
+  unsure: 'Money in or out?',
+  source: 'Unknown sender',
+  maybeAdded: 'Maybe added already',
+  currency: 'Not in rupees',
+  reversal: 'Reversal',
+};
+
+/** What a notification says. */
+export interface Read {
+  kind?: 'expense' | 'income';
+  /** paisa */
+  amount?: number;
+  currency?: string;
+  /** A bank or wallet from SOURCES. */
+  source?: string;
+  /** The sender is that bank for sure (its app or its SMS sender), not just named in the text. */
+  sure?: boolean;
+  merchant?: string;
+  last4?: string;
+  ref?: string;
+  /** YYYY-MM-DD */
+  date?: string;
+  /** HH:MM, when the text has a time. */
+  time?: string;
+  reversal?: boolean;
+  /** Mentions an offer or a prize as well: a person looks at it first. */
+  soft?: boolean;
+  /** Set when it is not money moving: why. */
+  ignore?: string;
+}
+
+export type SeenState = 'recorded' | 'check' | 'added' | 'dismissed' | 'duplicate' | 'ignored';
+
+/** One notification already handled. Kept 60 days so the same one is never read twice. */
+export interface Seen extends Read {
+  id: string;
+  at: number;
+  pkg: string;
+  /** Kept for recorded and check only, so you can see the original. */
+  text?: string;
+  hash?: string;
+  state: SeenState;
+  why?: Why;
+  /** The entry made from it. */
+  txn?: string;
+}
+
+export const KEEP_DAYS = 60;
+export const KEEP_MAX = 400;
+
+// ---------------------------------------------------------------- sources
+
+export interface Source {
+  id: string;
+  name: string;
+  pkgs: string[];
+  /** SMS sender ids. Numbers must match exactly: a short code is not a phone number ending in it. */
+  senders: string[];
+  /** Whole words that name it in a message or in an account name. */
+  words: string[];
+}
+
+export const SOURCES: Source[] = [
+  { id: 'hbl', name: 'HBL', pkgs: ['com.hbl.android.hblmobilebanking'], senders: ['HBL', 'HBLE', '4250'], words: ['hbl', 'habib bank'] },
+  {
+    id: 'alfalah',
+    name: 'Bank Alfalah',
+    pkgs: ['com.base.bankalfalah'],
+    senders: ['8287', 'ALFB', 'ALFALAH', 'BANK ALFALAH', '021111225111'],
+    words: ['alfalah', 'baf', 'bafl'],
+  },
+  { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK'], words: ['meezan'] },
+  { id: 'ubl', name: 'UBL', pkgs: ['app.com.brd'], senders: ['UBL'], words: ['ubl'] },
+  { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB'], words: ['mcb'] },
+  {
+    id: 'allied',
+    name: 'Allied Bank',
+    pkgs: ['com.ofss.digx.mobile.android.allied', 'com.finja.abl.wallet'],
+    senders: ['ABL', 'ALLIED', 'ALLIED BANK'],
+    words: ['allied', 'abl'],
+  },
+  { id: 'faysal', name: 'Faysal Bank', pkgs: ['com.avanza.ambitwizfbl'], senders: ['FAYSAL', 'FAYSAL BANK', 'FBL'], words: ['faysal'] },
+  { id: 'bankislami', name: 'BankIslami', pkgs: ['com.wallet.bankislami'], senders: ['BANKISLAMI', 'BIPL'], words: ['bankislami', 'bank islami'] },
+  { id: 'js', name: 'JS Bank', pkgs: ['com.JSBL.bank', 'com.wallet.zindigi'], senders: ['JSBL', 'JS BANK', 'ZINDIGI'], words: ['js bank', 'jsbl', 'zindigi'] },
+  { id: 'easypaisa', name: 'Easypaisa', pkgs: ['pk.com.telenor.phoenix'], senders: ['EASYPAISA', '3737'], words: ['easypaisa', 'easy paisa'] },
+  { id: 'jazzcash', name: 'JazzCash', pkgs: ['com.techlogix.mobilinkcustomer'], senders: ['JAZZCASH'], words: ['jazzcash', 'jazz cash'] },
+  { id: 'sadapay', name: 'SadaPay', pkgs: ['com.sadapay.app'], senders: ['SADAPAY'], words: ['sadapay', 'sada pay'] },
+  { id: 'nayapay', name: 'NayaPay', pkgs: ['com.nayapay.app'], senders: ['NAYAPAY'], words: ['nayapay', 'naya pay'] },
+];
+
+/**
+ * Text messages: "sms" when read from the SMS itself (SmsReceiver.kt), or the SMS
+ * app's notification. Either way the title is the sender.
+ */
+export const SMS_APPS = [
+  'sms',
+  'com.samsung.android.messaging',
+  'com.google.android.apps.messaging',
+  'com.android.mms',
+  'com.android.messaging',
+];
+
+export const sourceName = (id?: string) => SOURCES.find((s) => s.id === id)?.name;
+
+function senderSource(title: string): Source | undefined {
+  const t = title.trim().toUpperCase();
+  if (!t) return undefined;
+  return SOURCES.find((s) =>
+    s.senders.some((x) => {
+      if (/^\d+$/.test(x)) return t === x;
+      // Operators sometimes prefix the id: "AD-HBL", "BANK:HBL".
+      return t === x || new RegExp(`[-:_ .]${escape(x)}$`).test(t);
+    }),
+  );
+}
+
+/** A personal phone number, not a bank's short code: money "received" from one is a common scam. */
+const isPhone = (title: string) => /^\+?\d{10,13}$/.test(title.replace(/[\s-]/g, ''));
+
+// ---------------------------------------------------------------- text helpers
+
+/** Every match of a global regex, without String.matchAll. */
+function all(re: RegExp, text: string): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    out.push(m);
+    if (m[0] === '') re.lastIndex++;
+  }
+  return out;
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+const wordCache = new Map<string, RegExp>();
+/** Whole words only: "abl" is not in "available", "win" is not in "Darwin". */
+function wordRe(phrase: string): RegExp {
+  let re = wordCache.get(phrase);
+  if (!re) {
+    re = new RegExp(`(?<![a-z0-9])${escape(phrase)}(?![a-z0-9])`, 'g');
+    wordCache.set(phrase, re);
+  }
+  re.lastIndex = 0;
+  return re;
+}
+
+export const hasWord = (lower: string, phrase: string) => wordRe(phrase).test(lower);
+
+const clean = (s: string) => s.replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+
+/** A short stable hash of the text, for "the same message twice". */
+export function textHash(text: string): string {
+  const s = clean(text).toLowerCase();
+  let h1 = 0x811c9dc5;
+  let h2 = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = (Math.imul(h2, 31) + c) >>> 0;
+  }
+  return h1.toString(36) + h2.toString(36);
+}
+
+// ---------------------------------------------------------------- what is not money
+
+// Never money moving, whatever else the text says.
+const IGNORE = [
+  'otp',
+  'one time password',
+  'one-time password',
+  'verification code',
+  'kyc',
+  'login',
+  'logged in',
+  'new device',
+  'statement',
+  'balance enquiry',
+  'balance inquiry',
+  'cheque book',
+  'due date',
+  'is due',
+  'amount due',
+  'min pmt',
+  'minimum payment',
+  'outstanding',
+  'credit limit',
+  'survey',
+  'birthday',
+  'pre-approved',
+];
+
+// Offers and prizes. Real alerts sometimes end with "see our offers", so these
+// only throw a message away when it says nothing clear about a payment.
+const SOFT = [
+  'offer',
+  'offers',
+  'discount',
+  'promo',
+  'voucher',
+  'reward points',
+  'lucky draw',
+  'congratulations',
+  'win',
+  'won',
+  'prize',
+  'loan',
+  'apply now',
+  'click here',
+  'limited time',
+  't&c',
+  'terms and conditions',
+  'unsub',
+];
+
+// A payment that did not happen.
+const FAILED = ['failed', 'declined', 'unsuccessful', 'could not be', "couldn't be", 'insufficient', 'rejected', 'not processed'];
+
+const MARKETING = [/\d+\s*%\s*(?:cash\s*back|off|discount)/, /\b(?:up\s*to|upto)\s+(?:rs\.?|pkr)\s*[\d,]+/];
+const REQUEST = [/\b(?:challan|psid)\b.{0,100}\b(?:generated|created|issued)\b/];
+
+// ---------------------------------------------------------------- amount
+
+const CUR = '(pkr|rs\\.?|rupees?|usd|us\\$|\\$|aed|sar|gbp|£|eur|€|₨)';
+const NUM = '([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![0-9]|\\.[0-9])';
+const AMT_BEFORE = new RegExp(`(?<![a-z])${CUR}\\s*${NUM}`, 'gi');
+const AMT_AFTER = new RegExp(`(?<![0-9.,])${NUM}\\s*(pkr|rs\\.?|rupees?|usd)(?![a-z])`, 'gi');
+/** A figure that is a balance, a limit or a fee, not what moved. */
+const LABEL = /(?:bal(?:ance)?|limit|charges?|fees?|tax)\s*(?:is|was|of)?\s*[:\-]?\s*$/;
+
+function currencyOf(token: string): string {
+  const t = token.toLowerCase().replace(/\.$/, '');
+  if (t === 'pkr' || t === 'rs' || t.startsWith('rupee') || t === '₨') return 'PKR';
+  if (t === 'usd' || t === '$' || t === 'us$') return 'USD';
+  if (t === '£' || t === 'gbp') return 'GBP';
+  if (t === '€' || t === 'eur') return 'EUR';
+  return t.toUpperCase();
+}
+
+/** The first figure with a currency that is not a balance, limit or fee. Bare numbers are never money. */
+export function findAmount(text: string): { amount: number; currency: string; at: number } | null {
+  const lower = text.toLowerCase();
+  const hits: Array<{ at: number; num: string; cur: string }> = [];
+  for (const m of all(AMT_BEFORE, text)) hits.push({ at: m.index ?? 0, num: m[2], cur: m[1] });
+  for (const m of all(AMT_AFTER, text)) hits.push({ at: m.index ?? 0, num: m[1], cur: m[2] });
+  hits.sort((a, b) => a.at - b.at);
+  for (const h of hits) {
+    if (LABEL.test(lower.slice(Math.max(0, h.at - 30), h.at))) continue;
+    const n = Number(h.num.replace(/,/g, ''));
+    if (!Number.isFinite(n) || n <= 0 || n >= 1e10) continue;
+    return { amount: Math.round(n * 100), currency: currencyOf(h.cur), at: h.at };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- direction
+
+const OUT = [
+  'debited',
+  'has been charged',
+  'charged for',
+  'used for',
+  'paid to',
+  'paid for',
+  'payment of',
+  'sent to',
+  'you sent',
+  'you have sent',
+  'sent rs',
+  'sent pkr',
+  'transferred to',
+  'funds transferred',
+  'transfer to',
+  'withdrawn',
+  'withdrawal',
+  'cash out',
+  'cashout',
+  'purchase',
+  'pos',
+  'spent',
+  'you paid',
+  'bill paid',
+  'bill payment',
+  'deducted',
+  'topped up',
+  'mobile load',
+  'bought',
+];
+const IN = [
+  'credited',
+  'received from',
+  'you received',
+  'you have received',
+  'received rs',
+  'received pkr',
+  'deposited',
+  'deposit of',
+  'cash in',
+  'cashin',
+  'salary',
+  'refund',
+  'refunded',
+  'cashback',
+];
+const NEGATED = /(?:not|never|n't|cannot|unable to|failed to)\s*(?:be\s*)?$/;
+
+/** The direction phrase that comes first wins: "credited ... salary" is money in, "debited ... refund policy" out. */
+function direction(lower: string): 'expense' | 'income' | undefined {
+  let best: { at: number; kind: 'expense' | 'income' } | undefined;
+  const scan = (list: string[], kind: 'expense' | 'income') => {
+    for (const p of list) {
+      const re = wordRe(p);
+      for (const m of all(re, lower)) {
+        const at = m.index ?? 0;
+        if (NEGATED.test(lower.slice(Math.max(0, at - 20), at))) continue;
+        if (!best || at < best.at) best = { at, kind };
+        break;
+      }
+    }
+  };
+  scan(OUT, 'expense');
+  scan(IN, 'income');
+  return best?.kind;
+}
+
+// ---------------------------------------------------------------- who, which account, which time
+
+const MERCHANT: RegExp[] = [
+  // Card alert: "... on 04/10/2025 at 19:00 at SHOP NAME TOWN PK. Avl Limit ..."
+  /\bat\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s+at\s+(.{2,60}?)(?=\.\s|\.?$|\s+(?:avl|available|bal)\b)/i,
+  /\bspent\s+.{1,30}?\s+at\s+(.{2,60}?)(?=\s*\(\d{4,}\)|\s+with\b|\s+on\b|\.\s|\.?$)/i,
+  /\b(?:sent to|paid to|transferred to|transfer to|payment to|received from|towards)\s+(?!your\b)([A-Za-z][A-Za-z0-9 &/.'*-]{1,40}?)(?=\s+(?:raast|iban|consumer|from|in your|on\s+\d|via|ref|tx|trx|txn|tid|with|account|a\/c|at)\b|\s*[.,;(]|\s*$)/i,
+  // "... to 03211234567 (ALI KHAN) ..."
+  /\d{7,}\s*\(\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*\)/,
+];
+const NOT_A_NAME = /^(?:your|you|the|account|a\/c|card|bank|wallet|rs|pkr)\b/i;
+
+// Short names that stay in capitals when a shop's name is tidied.
+const ACRONYMS = new Set(['KFC', 'PSO', 'HBL', 'UBL', 'MCB', 'ABL', 'ATM', 'POS', 'PTCL', 'DHA', 'PK', 'PIA', 'LHR', 'KHI', 'ISB', 'USA', 'UK', 'BAF', 'TMB', 'IBFT', 'CA', 'SG', 'US']);
+
+/** "IMTIAZ SUPER MARKET" -> "Imtiaz Super Market"; KFC stays KFC. Mixed case is left as it is. */
+function titleCase(s: string): string {
+  if (/[a-z]/.test(s)) return s;
+  return s
+    .split(' ')
+    .map((w) => (ACRONYMS.has(w) || /\d/.test(w) || w.length < 2 ? w : w[0] + w.slice(1).toLowerCase()))
+    .join(' ');
+}
+
+function findMerchant(text: string): string | undefined {
+  for (const re of MERCHANT) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const name = m[1].replace(/[\s.,;:-]+$/, '').trim();
+    if (name.length < 2 || /^[\d\s*x-]+$/i.test(name) || NOT_A_NAME.test(name)) continue;
+    return titleCase(name).slice(0, 40);
+  }
+  return undefined;
+}
+
+const OWN_ACCOUNT: RegExp[] = [
+  /\byour\b(?:\s+[a-z]+){0,3}?\s+(?:a\/?c|acct|account|card|wallet)\b\.?\s*(?:no\.?|number|ending(?:\s+in)?)?\s*[:#-]?\s*\(?\s*([0-9*x•.-]*[0-9]{4})(?![0-9])/i,
+  /\bcard\s*\(\s*([0-9]{4})\s*\)/i,
+  /\b(?:ending|ends)\s+(?:in\s+|with\s+)?([0-9]{4})\b/i,
+];
+// "A/C: 0000-1***1111" or "account XX4567", unless it is the other person's ("to account ...").
+const ANY_ACCOUNT = /\b(?:a\/c|acct|account)\s*(?:no\.?|#|:)?\s*([0-9*x•-]{0,20}[0-9]{4})(?![0-9])/gi;
+
+function findLast4(text: string): string | undefined {
+  for (const re of OWN_ACCOUNT) {
+    const m = re.exec(text);
+    if (m) return m[1].replace(/\D/g, '').slice(-4);
+  }
+  for (const m of all(ANY_ACCOUNT, text)) {
+    const before = text.slice(Math.max(0, (m.index ?? 0) - 16), m.index).toLowerCase();
+    if (/\b(?:to|beneficiary|raast|iban)\b/.test(before)) continue;
+    return m[1].replace(/\D/g, '').slice(-4);
+  }
+  return undefined;
+}
+
+const REF = /\b(?:tx(?:n)?\s*id|trx\s*id|transaction\s*id|tid|ref(?:erence)?(?:\s*(?:no|id))?)\b\s*[:#.]?\s*([a-z0-9-]{4,})/gi;
+
+function findRef(text: string): string | undefined {
+  let last: string | undefined;
+  for (const m of all(REF, text)) last = m[1].toUpperCase();
+  return last;
+}
+
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function validDate(y: number, m: number, d: number): string | undefined {
+  if (y < 100) y += 2000;
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1) return undefined;
+  if (d > new Date(y, m, 0).getDate()) return undefined; // no 31 April
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+
+/** The date and time written in the message (bank time), day first as Pakistani banks write it. */
+export function findWhen(text: string): { date?: string; time?: string } {
+  const found: Array<{ at: number; end: number; date: string }> = [];
+  for (const m of all(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/g, text)) {
+    const d = validDate(+m[1], +m[2], +m[3]);
+    if (d) found.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length, date: d });
+  }
+  for (const m of all(/\b(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s,]+(\d{2,4})\b/g, text)) {
+    const mon = MONTHS[m[2].slice(0, 3).toLowerCase()];
+    const d = mon ? validDate(+m[3], mon, +m[1]) : undefined;
+    if (d) found.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length, date: d });
+  }
+  for (const m of all(/\b(\d{1,2})([/-])(\d{1,2})\2(\d{2,4})\b/g, text)) {
+    const d = validDate(+m[4], +m[3], +m[1]);
+    if (d) found.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length, date: d });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const first = found[0];
+  const rest = first ? text.slice(first.end) : text;
+  const t = /\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\s*([ap])?\.?m?\b/i.exec(rest);
+  let time: string | undefined;
+  if (t) {
+    let h = +t[1];
+    const ap = t[3]?.toLowerCase();
+    if (ap === 'p' && h < 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    time = `${pad(h)}:${t[2]}`;
+  }
+  return { date: first?.date, time };
+}
+
+export const localDate = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const dayNo = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000);
+
+// ---------------------------------------------------------------- reading one notification
+
+export function readCapture(c: Capture): Read {
+  const sms = SMS_APPS.includes(c.pkg);
+  const body = clean(c.text);
+  const title = clean(c.title);
+  // Bank apps often put the bank or "Money received" in the title and the amount in the text.
+  const text = !title || body.toLowerCase().includes(title.toLowerCase()) ? body : `${title}. ${body}`;
+  const lower = text.toLowerCase();
+
+  let src = SOURCES.find((s) => s.pkgs.includes(c.pkg));
+  let sure = !!src;
+  if (!src && sms) {
+    src = senderSource(title);
+    sure = !!src;
+  }
+  // Named in the text, from a short code or a name (never from a personal number).
+  if (!src && !(sms && isPhone(title))) src = SOURCES.find((s) => s.words.some((w) => hasWord(lower, w)));
+
+  const out: Read = { source: src?.id, sure };
+  // A text from a person's number ("I sent you Rs 500") is a chat, or a scam.
+  if (sms && isPhone(title)) return { ...out, ignore: 'personal number' };
+  const found = findAmount(text);
+  if (!found) return { ...out, ignore: 'no amount' };
+  out.amount = found.amount;
+  out.currency = found.currency;
+
+  const ignored = IGNORE.find((w) => hasWord(lower, w));
+  if (ignored) return { ...out, ignore: ignored };
+  if (MARKETING.some((re) => re.test(lower))) return { ...out, ignore: 'offer' };
+  if (REQUEST.some((re) => re.test(lower))) return { ...out, ignore: 'payment request' };
+  const failed = FAILED.find((w) => hasWord(lower, w));
+  if (failed) return { ...out, ignore: failed };
+
+  out.reversal = hasWord(lower, 'reversed') || hasWord(lower, 'reversal') || undefined;
+  out.kind = direction(lower);
+  const soft = SOFT.find((w) => hasWord(lower, w));
+  if (soft && (!out.kind || !src)) return { ...out, ignore: soft };
+  if (soft) out.soft = true;
+  out.merchant = findMerchant(text);
+  out.last4 = findLast4(text);
+  out.ref = findRef(text);
+
+  const when = findWhen(text);
+  const arrived = localDate(c.at);
+  // The message's own date, unless it is far from when it arrived (then it was misread).
+  out.date = when.date && Math.abs(dayNo(when.date) - dayNo(arrived)) <= 3 ? when.date : arrived;
+  if (when.time) out.time = when.time;
+  return out;
+}
+
+// ---------------------------------------------------------------- the same payment twice
+
+const MIN = 60_000;
+const LIVE: SeenState[] = ['recorded', 'check', 'added', 'dismissed'];
+const channel = (pkg: string) => (SMS_APPS.includes(pkg) ? 'sms' : pkg);
+const minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+
+/**
+ * Banks send one SMS per payment, and often an app notification for the same
+ * one. Same amount and direction is not enough on its own: two Rs 200 payments
+ * a minute apart are two payments. So a twin comes from the OTHER channel (or
+ * is the very same text), and the reference number or the time decides.
+ */
+export function findTwin(seen: Seen[], c: Capture, r: Read, hash: string): Seen | undefined {
+  return seen.find((s) => {
+    if (!LIVE.includes(s.state) || s.amount !== r.amount || s.kind !== r.kind) return false;
+    const gap = Math.abs(s.at - c.at);
+    if (gap > 24 * 60 * MIN) return false;
+    if (s.hash === hash) {
+      if (gap <= 5 * MIN) return true;
+      return !!(s.time && r.time && s.date === r.date && s.time === r.time);
+    }
+    if (channel(s.pkg) === channel(c.pkg)) return false;
+    if (s.source && r.source && s.source !== r.source) return false;
+    if (s.last4 && r.last4 && s.last4 !== r.last4) return false;
+    if (s.ref && r.ref) return s.ref === r.ref;
+    if (s.time && r.time) return s.date === r.date && Math.abs(minutes(s.time) - minutes(r.time)) <= 2;
+    return gap <= 10 * MIN;
+  });
+}
+
+// ---------------------------------------------------------------- account and category
+
+export function resolveAccount(book: Book, r: Read): string | undefined {
+  const src = SOURCES.find((s) => s.id === r.source);
+  if (!src) return undefined;
+  const live = book.accounts.filter((a) => !a.hidden);
+  if (r.last4) {
+    const byDigits = live.filter((a) => a.name.includes(r.last4!));
+    if (byDigits.length === 1) return byDigits[0].id;
+  }
+  const words = [...src.words, src.name.toLowerCase()];
+  const byName = live.filter((a) => words.some((w) => hasWord(a.name.toLowerCase(), w)));
+  if (byName.length === 1) return byName[0].id;
+  const mapped = book.settings.captureAccounts?.[src.id];
+  if (mapped && live.some((a) => a.id === mapped)) return mapped;
+  return undefined;
+}
+
+const STOP = new Set(['pk', 'pak', 'pakistan', 'karachi', 'lahore', 'islamabad', 'rawalpindi', 'peshawar', 'branch', 'ltd', 'pvt', 'the', 'and', 'raast', 'tmb']);
+
+/** "IMTIAZ SUPER MARKET DHA LHR" and "Imtiaz Super Market" both give "imtiaz super market". */
+export function merchantKey(name?: string): string | undefined {
+  if (!name) return undefined;
+  const words = name
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(' ')
+    .filter((w) => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w));
+  return words.length ? words.slice(0, 3).join(' ') : undefined;
+}
+
+// Category by name, as Potli names them, from words in the shop's name.
+const CAT_WORDS: Array<[string, string[]]> = [
+  ['Food', ['foodpanda', 'kfc', 'mcdonald', 'mcdonalds', 'pizza', 'burger', 'cafe', 'restaurant', 'hardees', 'subway', 'dominos', 'cheezious', 'bakery', 'chai', 'biryani']],
+  ['Groceries', ['imtiaz', 'carrefour', 'metro', 'fatah', 'naheed', 'chase', 'grocer', 'grocery', 'mart', 'store', 'pandamart']],
+  ['Transport', ['careem', 'uber', 'indrive', 'bykea', 'yango', 'metro bus', 'parking', 'toll', 'mtag']],
+  ['Fuel', ['pso', 'shell', 'attock', 'total', 'petrol', 'fuel', 'filling', 'byco', 'hascol']],
+  ['Mobile', ['jazz', 'zong', 'telenor', 'ufone', 'onic', 'recharge', 'load']],
+  [
+    'Bills',
+    ['electric', 'electricity', 'lesco', 'iesco', 'pesco', 'fesco', 'mepco', 'gepco', 'hesco', 'sngpl', 'ssgc', 'ptcl', 'nayatel', 'stormfiber', 'internet', 'inbill', 'netflix', 'spotify'],
+  ],
+  ['Shopping', ['daraz', 'khaadi', 'outfitters', 'sapphire', 'limelight', 'amazon', 'aliexpress', 'temu', 'mall']],
+  ['Health', ['pharmacy', 'medical', 'hospital', 'clinic', 'dvago', 'medicine', 'lab']],
+  ['Travel', ['pia', 'airblue', 'serene', 'airsial', 'daewoo', 'hotel', 'booking', 'airline']],
+  ['Education', ['university', 'school', 'college', 'tuition', 'udemy', 'coursera', 'academy']],
+];
+
+export function guessCat(book: Book, r: Read): string | undefined {
+  const kind = r.kind;
+  if (!kind) return undefined;
+  const cats = book.cats.filter((c) => c.kind === kind && !c.hidden);
+  const byName = (name: string) => cats.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id;
+  const key = merchantKey(r.merchant);
+  const learned = key ? book.settings.merchantCats?.[key] : undefined;
+  if (learned && cats.some((c) => c.id === learned)) return learned;
+  const lower = (r.merchant ?? '').toLowerCase();
+  if (kind === 'expense') {
+    for (const [name, words] of CAT_WORDS) if (words.some((w) => hasWord(lower, w))) return byName(name) ?? byName('Other');
+    return byName('Other');
+  }
+  return byName('Other');
+}
+
+// ---------------------------------------------------------------- deciding
+
+export interface Outcome {
+  seen: Seen;
+  /** An entry to add (with its id already set: seen.txn). */
+  txn?: Txn;
+}
+
+const sameDayish = (a: string, b: string) => Math.abs(dayNo(a) - dayNo(b)) <= 1;
+
+/**
+ * What to do with one notification, given everything already in the book.
+ * `newTxnId` and `now` come from the caller so this stays pure for the tests.
+ */
+export function decide(book: Book, c: Capture, newTxnId: string, now: number): Outcome | null {
+  const prior = book.captures ?? [];
+  const base = { id: c.id, at: c.at, pkg: c.pkg };
+  // Posted again (an update, a restart): already handled.
+  if (prior.some((s) => s.id === c.id)) return null;
+
+  const r = readCapture(c);
+  if (r.ignore || !r.amount) return { seen: { ...base, state: 'ignored' } };
+
+  const text = clean(c.title && !c.text.includes(c.title) ? `${c.title}: ${c.text}` : c.text).slice(0, 400);
+  const hash = textHash(c.text);
+  const keep: Seen = { ...base, ...r, text, hash, state: 'check' };
+
+  if (findTwin(prior, c, r, hash)) return { seen: { ...base, ...r, hash, state: 'duplicate' } };
+
+  const check = (why: Why): Outcome => ({ seen: { ...keep, state: 'check', why } });
+  // No direction: worth a look from a bank, noise from anyone else.
+  if (!r.kind) return r.source ? check('unsure') : { seen: { ...base, state: 'ignored' } };
+  if (r.currency !== 'PKR') return check('currency');
+  if (r.reversal) return check('reversal');
+  if (r.soft) return check('unsure');
+  // A bank named only in the text, or no bank at all: could be a scam or a shop's receipt.
+  if (!r.source || !r.sure) return check('source');
+  const handMade = book.txns.find(
+    (t) => !t.auto && t.kind === r.kind && t.amount === r.amount && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,
+  );
+  if (handMade) return check('maybeAdded');
+  const account = resolveAccount(book, r);
+  if (!account) return check('account');
+
+  const txn: Txn = {
+    id: newTxnId,
+    kind: r.kind,
+    amount: r.amount,
+    date: r.date!,
+    account,
+    cat: guessCat(book, r),
+    note: r.merchant ?? '',
+    created: now,
+    auto: c.id,
+    fresh: true,
+  };
+  if (!txn.cat) delete txn.cat;
+  return { seen: { ...keep, state: 'recorded', why: undefined, txn: txn.id }, txn };
+}
+
+/** Old ones go: 60 days, at most 400, so the book stays small. Ignored ones keep no text at all. */
+export function trimSeen(seen: Seen[], now: number): Seen[] {
+  const cutoff = now - KEEP_DAYS * 86400000;
+  const kept = seen.filter((s) => s.at >= cutoff || s.state === 'check');
+  return kept.length > KEEP_MAX ? kept.slice(kept.length - KEEP_MAX) : kept;
+}
+
+// ---------------------------------------------------------------- saving and learning
+
+const STATES: SeenState[] = ['recorded', 'check', 'added', 'dismissed', 'duplicate', 'ignored'];
+const WHYS = Object.keys(WHY_LABEL) as Why[];
+const okId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
+const okAmount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+const okDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const s = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+
+/** Accepts the saved list (or a backup's) and keeps only well-formed rows. */
+export function cleanSeen(raw: unknown): Seen[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Seen[] = [];
+  const ids = new Set<string>();
+  for (const x of raw) {
+    if (!x || typeof x !== 'object' || !okId(x.id) || ids.has(x.id) || typeof x.at !== 'number' || typeof x.pkg !== 'string') continue;
+    if (!STATES.includes(x.state)) continue;
+    ids.add(x.id);
+    const row: Seen = { id: x.id, at: x.at, pkg: x.pkg.slice(0, 80), state: x.state };
+    if (typeof x.text === 'string') row.text = x.text.slice(0, 400);
+    if (typeof x.hash === 'string') row.hash = x.hash.slice(0, 24);
+    if (x.kind === 'expense' || x.kind === 'income') row.kind = x.kind;
+    if (okAmount(x.amount)) row.amount = x.amount;
+    if (typeof x.currency === 'string') row.currency = x.currency.slice(0, 4);
+    if (okId(x.source)) row.source = x.source;
+    if (x.sure === true) row.sure = true;
+    if (typeof x.merchant === 'string') row.merchant = s(x.merchant, 40);
+    if (typeof x.last4 === 'string' && /^\d{4}$/.test(x.last4)) row.last4 = x.last4;
+    if (typeof x.ref === 'string') row.ref = s(x.ref, 40);
+    if (okDate(x.date)) row.date = x.date;
+    if (typeof x.time === 'string' && /^\d{2}:\d{2}$/.test(x.time)) row.time = x.time;
+    if (x.reversal === true) row.reversal = true;
+    if (x.soft === true) row.soft = true;
+    if (WHYS.includes(x.why)) row.why = x.why;
+    if (okId(x.txn)) row.txn = x.txn;
+    out.push(row);
+  }
+  return out;
+}
+
+export function cleanLearned(raw: unknown, keyMax: number): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof k === 'string' && k.length > 0 && k.length <= keyMax && okId(v) && n++ < 500) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The phone's queue: one JSON object per line. Anything malformed is skipped. */
+export function parseQueue(raw: string | null | undefined): Capture[] {
+  if (!raw) return [];
+  const out: Capture[] = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const c = JSON.parse(line);
+      if (okId(c.id) && typeof c.pkg === 'string' && typeof c.text === 'string' && typeof c.at === 'number') {
+        out.push({ id: c.id, pkg: c.pkg, title: typeof c.title === 'string' ? c.title : '', text: c.text.slice(0, 2000), at: c.at });
+      }
+    } catch {
+      // a half-written line: the next read has it whole
+    }
+  }
+  return out;
+}
+
+/** Adds what a batch of notifications decided to the book. Pure: returns the new book and how many were recorded. */
+export function applyCaptures(book: Book, list: Capture[], now: number, newId: () => string): { book: Book; recorded: number } {
+  let next = book;
+  let recorded = 0;
+  for (const c of [...list].sort((a, b) => a.at - b.at)) {
+    const out = decide(next, c, newId(), now);
+    // Only what you may look at again is kept: an ignored or doubled notification leaves nothing.
+    if (!out || out.seen.state === 'ignored' || out.seen.state === 'duplicate') continue;
+    next = { ...next, captures: [...(next.captures ?? []), out.seen], txns: out.txn ? [...next.txns, out.txn] : next.txns };
+    if (out.txn) recorded++;
+  }
+  if (next !== book) next = { ...next, captures: trimSeen(next.captures ?? [], now) };
+  return { book: next, recorded };
+}
+
+/** What an entry made from a notification teaches: its bank's account, and the shop's category. */
+export function learnFrom(settings: Settings, seen: Seen, t: Txn): Settings {
+  const out = { ...settings };
+  if (seen.source && t.account) out.captureAccounts = { ...settings.captureAccounts, [seen.source]: t.account };
+  const key = merchantKey(seen.merchant);
+  if (key && t.cat && t.kind !== 'transfer') out.merchantCats = { ...settings.merchantCats, [key]: t.cat };
+  return out;
+}

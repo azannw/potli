@@ -1,5 +1,6 @@
 // Your own money: accounts, categories and entries. Kept on the phone only
 // (src/book/store.ts), never in Firebase. Amounts are integer paisa.
+import type { Seen } from './capture';
 
 export type Kind = 'expense' | 'income' | 'transfer';
 export type CatKind = 'expense' | 'income';
@@ -66,6 +67,10 @@ export interface Txn {
    * but it does not pull this month's net or budget below zero.
    */
   savings?: boolean;
+  /** Recorded from a bank or wallet notification: that notification (Seen id). */
+  auto?: string;
+  /** Recorded from a notification and not opened yet: shows a dot. */
+  fresh?: boolean;
 }
 
 /** What an entry needs, without date and id: used by repeating and saved entries. */
@@ -117,6 +122,12 @@ export interface Settings {
   lastGroup?: string;
   /** The notification's Groups icon opens the list of groups instead of a group. */
   groupsList?: boolean;
+  /** Record entries from bank and wallet notifications. */
+  capture?: boolean;
+  /** Learned: which account a bank's or wallet's notifications go to (source id -> account id). */
+  captureAccounts?: Record<string, string>;
+  /** Learned: the category you gave a shop (merchant key -> category id). */
+  merchantCats?: Record<string, string>;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };
@@ -140,6 +151,8 @@ export interface Book {
   repeats: Repeat[];
   saved: Saved[];
   settings: Settings;
+  /** Bank and wallet notifications already read (src/book/capture.ts). */
+  captures?: Seen[];
 }
 
 const EXPENSE_CATS = [

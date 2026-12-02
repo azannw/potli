@@ -18,6 +18,7 @@ import {
   type Txn,
 } from './model';
 import { daysIn, dueRepeats, today } from './calc';
+import { applyCaptures, cleanLearned, cleanSeen, learnFrom, parseQueue, type Seen } from './capture';
 
 export interface NativeApi {
   load(name: string): Promise<string | null>;
@@ -31,6 +32,14 @@ export interface NativeApi {
   setPrivate(on: boolean): void;
   canLock(): Promise<boolean>;
   unlock(title: string): Promise<boolean>;
+  /** Bank and wallet notifications the phone queued, one JSON object per line. */
+  takeCaptures?(): Promise<string | null>;
+  /** Removes those ids from the queue once they are in the book. */
+  dropCaptures?(ids: string[]): void;
+  /** Notification access is on for Potli. */
+  captureAccess?(): Promise<boolean>;
+  openCaptureAccess?(): void;
+  openAppInfo?(): void;
 }
 
 export const Native: NativeApi | undefined = NativeModules.Hisaab;
@@ -106,6 +115,8 @@ function cleanTxn(t: any, accounts: Set<string>): Txn | null {
   if (t.adjust === true) out.adjust = true;
   if (t.kind === 'expense' && t.savings === true && t.adjust !== true) out.savings = true;
   if (isId(t.repeat)) out.repeat = t.repeat;
+  if (t.kind !== 'transfer' && isId(t.auto)) out.auto = t.auto;
+  if (out.auto && t.fresh === true) out.fresh = true;
   const s = t.split;
   if (t.kind === 'expense' && s && typeof s.gid === 'string' && typeof s.eid === 'string' && Number.isSafeInteger(s.share) && s.share >= 0 && s.share <= t.amount) {
     out.split = { gid: s.gid, eid: s.eid, group: str(s.group, 40), share: s.share };
@@ -192,7 +203,13 @@ export function cleanBook(raw: any): Book | null {
     ...(rs.carry === true ? { carry: true } : {}),
     ...(isId(rs.lastGroup) ? { lastGroup: rs.lastGroup } : {}),
     ...(rs.groupsList === true ? { groupsList: true } : {}),
+    ...(rs.capture === true ? { capture: true } : {}),
   };
+  const captureAccounts = cleanLearned(rs.captureAccounts, 64);
+  if (captureAccounts) settings.captureAccounts = captureAccounts;
+  const merchantCats = cleanLearned(rs.merchantCats, 60);
+  if (merchantCats) settings.merchantCats = merchantCats;
+  const captures = cleanSeen(raw.captures);
   return {
     v: 1,
     accounts: accounts.length ? accounts : base.accounts,
@@ -202,6 +219,7 @@ export function cleanBook(raw: any): Book | null {
     repeats,
     saved,
     settings,
+    ...(captures.length ? { captures } : {}),
   };
 }
 
@@ -332,6 +350,7 @@ export function syncNotifications() {
   Native.setPrivate?.(s.lock);
   // The quick-add notification is icons only: no amount ever goes to the shade.
   Native.sync({
+    capture: !!s.capture,
     quickAdd: s.quickAdd,
     lastLogged: lastCreated ? today(new Date(lastCreated)) : null,
     reminder: s.reminder,
@@ -351,20 +370,85 @@ export function addTxn(t: Omit<Txn, 'id' | 'created'> & { id?: string }): Txn {
   return full;
 }
 
-export function updateTxn(t: Txn) {
-  commit({ ...book, txns: book.txns.map((x) => (x.id === t.id ? t : x)) });
+/** Editing or opening an entry the phone recorded means you have seen it. */
+function withoutFresh(t: Txn): Txn {
+  const out = { ...t };
+  delete out.fresh;
+  return out;
 }
+
+export function updateTxn(t: Txn) {
+  // An entry made from a notification teaches its bank's account and the shop's category.
+  const seen = t.auto ? book.captures?.find((s) => s.id === t.auto) : undefined;
+  const next = withoutFresh(t);
+  commit({
+    ...book,
+    txns: book.txns.map((x) => (x.id === t.id ? next : x)),
+    settings: seen ? learnFrom(book.settings, seen, next) : book.settings,
+  });
+}
+
+const setCapture = (captures: Seen[] | undefined, id: string | undefined, patch: Partial<Seen>) =>
+  id && captures ? captures.map((s) => (s.id === id ? { ...s, ...patch } : s)) : captures;
 
 export function deleteTxn(id: string): Txn | null {
   const t = book.txns.find((x) => x.id === id) ?? null;
-  if (t) commit({ ...book, txns: book.txns.filter((x) => x.id !== id) });
+  // Its notification stays known (so its twin is not added again), as one you turned down.
+  if (t) commit({ ...book, txns: book.txns.filter((x) => x.id !== id), captures: setCapture(book.captures, t.auto, { state: 'dismissed' }) });
   return t;
 }
 
 /** Puts back a deleted entry (Undo). */
 export function restoreTxn(t: Txn) {
   if (book.txns.some((x) => x.id === t.id)) return;
-  commit({ ...book, txns: [...book.txns, t] });
+  commit({ ...book, txns: [...book.txns, t], captures: setCapture(book.captures, t.auto, { state: t.auto ? 'recorded' : undefined }) });
+}
+
+/** You opened an entry the phone recorded: its dot goes. */
+export function markOpened(id: string) {
+  const t = book.txns.find((x) => x.id === id);
+  if (!t?.fresh) return;
+  const rest = withoutFresh(t);
+  commit({ ...book, txns: book.txns.map((x) => (x.id === id ? rest : x)) });
+}
+
+// ---------------------------------------------------------------- notifications into entries
+
+let ingesting = false;
+
+/** Reads what the phone queued from bank and wallet notifications. Returns how many entries were recorded. */
+export async function ingestCaptures(): Promise<number> {
+  if (!Native?.takeCaptures || !ready || loadFailed || ingesting || !book.settings.capture) return 0;
+  ingesting = true;
+  try {
+    const list = parseQueue(await Native.takeCaptures());
+    if (!list.length) return 0;
+    const { book: next, recorded } = applyCaptures(book, list, Date.now(), newId);
+    if (next !== book) commit(next);
+    Native.dropCaptures?.(list.map((c) => c.id));
+    return recorded;
+  } catch {
+    return 0;
+  } finally {
+    ingesting = false;
+  }
+}
+
+/** A notification in the check list became an entry: remember its account and category for next time. */
+export function resolveCapture(id: string, t: Txn) {
+  const seen = book.captures?.find((s) => s.id === id);
+  if (!seen) return;
+  commit({
+    ...book,
+    captures: setCapture(book.captures, id, { state: 'added', txn: t.id }),
+    settings: learnFrom(book.settings, seen, t),
+    txns: book.txns.map((x) => (x.id === t.id ? { ...x, auto: id } : x)),
+  });
+}
+
+/** Not money, or not yours: it leaves the check list (and still stops its twin). */
+export function dismissCapture(id: string) {
+  commit({ ...book, captures: setCapture(book.captures, id, { state: 'dismissed' }) });
 }
 
 // ---------------------------------------------------------------- accounts
@@ -495,8 +579,8 @@ export function rememberGroup(gid: string) {
 export function replaceBook(next: Book) {
   // App lock depends on this phone's screen lock, and quick add on its notification
   // permission: keep this phone's choice for both.
-  const { lock, quickAdd } = book.settings;
-  commit({ ...next, settings: { ...next.settings, lock, quickAdd } });
+  const { lock, quickAdd, capture } = book.settings;
+  commit({ ...next, settings: { ...next.settings, lock, quickAdd, capture } });
   catchUp();
 }
 

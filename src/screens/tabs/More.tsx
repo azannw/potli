@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
-import { Alert, PermissionsAndroid, Platform, Pressable, ScrollView, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, PermissionsAndroid, Platform, Pressable, ScrollView, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C, F } from '../../theme';
-import { Box, Choices, Item, Nav, Screen, Sheet, Switch, T, toast } from '../../ui';
-import { cleanBook, getBook, Native, replaceBook, setSettings, useBook } from '../../book/store';
+import { Box, Button, Choices, Item, Nav, Screen, Sheet, Switch, T, toast } from '../../ui';
+import { cleanBook, getBook, ingestCaptures, Native, replaceBook, setSettings, useBook } from '../../book/store';
 import { buildXlsx } from '../../book/export';
 import { shortDate, sortTxns, today } from '../../book/calc';
 import type { Stack } from '../../nav';
@@ -47,7 +47,46 @@ async function allowNotifications(): Promise<boolean> {
 export default function More({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
   const s = book.settings;
-  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups'>(null);
+  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups' | 'capture'>(null);
+  // Sent to the phone settings for notification access: on return, turn it on if allowed.
+  const askedAccess = useRef(false);
+
+  // Bank texts come whole from the SMS itself: Android hides a text thread's
+  // notification from apps once it holds an OTP. Without it, notifications still work.
+  const askSms = async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS);
+    } catch {
+      // refused or restricted: notifications alone
+    }
+  };
+
+  const toggleCapture = async (on: boolean) => {
+    if (!on) {
+      setSettings({ capture: false });
+      return;
+    }
+    if (await Native?.captureAccess?.()) {
+      await askSms();
+      setSettings({ capture: true });
+      ingestCaptures();
+    } else setSheet('capture');
+  };
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (st) => {
+      if (st !== 'active' || !askedAccess.current) return;
+      askedAccess.current = false;
+      if (await Native?.captureAccess?.()) {
+        setSheet(null);
+        await askSms();
+        setSettings({ capture: true });
+        toast('Recording from notifications');
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const toggleQuick = async (on: boolean) => {
     if (on && !(await allowNotifications())) return;
@@ -162,6 +201,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
           <Item label="Daily reminder" value={s.reminder ? timeLabel(s.remindAt) : 'Off'} chevron onPress={() => setSheet('reminder')} />
         </Box>
         <Box>
+          <Item
+            label="Record from notifications"
+            sub="Bank and wallet alerts, on this phone only"
+            onPress={() => toggleCapture(!s.capture)}
+            right={<Switch on={!!s.capture} onChange={toggleCapture} a11y="Record from notifications" />}
+          />
+        </Box>
+        <Box>
           <Item label="App lock" onPress={() => toggleLock(!s.lock)} right={<Switch on={s.lock} onChange={toggleLock} a11y="App lock" />} />
           <Item
             label="Hide amounts"
@@ -203,6 +250,32 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
             }}
           />
         </ScrollView>
+      </Sheet>
+
+      <Sheet open={sheet === 'capture'} onClose={() => setSheet(null)} title="Allow notification access">
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 14 }}>
+          <T v="sub" style={{ lineHeight: 19 }}>
+            Potli reads payment alerts and bank texts, and adds them for you. Nothing leaves this phone.
+          </T>
+          <Button
+            label="Open settings"
+            onPress={() => {
+              askedAccess.current = true;
+              Native?.openCaptureAccess?.();
+            }}
+          />
+          <T v="sub" style={{ lineHeight: 19, color: C.fg3 }}>
+            Switch greyed out? Open App info, tap ⋮, then Allow restricted settings.
+          </T>
+          <Button
+            label="App info"
+            kind="sec"
+            onPress={() => {
+              askedAccess.current = true;
+              Native?.openAppInfo?.();
+            }}
+          />
+        </View>
       </Sheet>
 
       <Sheet open={sheet === 'groups'} onClose={() => setSheet(null)} title="Groups icon opens">

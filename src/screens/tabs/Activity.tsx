@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { FlatList, PanResponder, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C } from '../../theme';
-import { Empty, Fab, Figures, Head, Icon, Nav, Potli, Screen, T } from '../../ui';
+import { Empty, Fab, Figures, Head, Icon, Nav, Potli, Screen, T, Tap } from '../../ui';
 import { didLoadFail, setSettings, useBook, useToday } from '../../book/store';
 import type { Txn } from '../../book/model';
 import { byDay, dayHead, inRange, periodAt, shiftPeriod, monthFigures, counts, statAmount, parts, namedPeriod, monthDiff } from '../../book/calc';
@@ -100,6 +100,7 @@ export default function Activity({
   shiftRef.current = shift;
 
   const empty = book.txns.length === 0;
+  const checks = useMemo(() => (book.captures ?? []).filter((s) => s.state === 'check').length, [book.captures]);
 
   const header = (
     <View>
@@ -115,6 +116,31 @@ export default function Activity({
         <FigLine icon={<Icon name="carry" size={15} color={C.fg3} />} label={`From ${before}`} value={signed(tot.carried)} />
       ) : null}
       {tot.savings ? <FigLine icon={<Potli size={14} color={C.fg3} />} label="From savings" value={signed(-tot.savings)} /> : null}
+      {checks > 0 ? (
+        // Notifications that look like money but need a look.
+        <Tap
+          onPress={() => navigation.navigate('Check')}
+          a11y={`${checks} to check`}
+          scale={0.98}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            marginHorizontal: 16,
+            marginBottom: 12,
+            paddingHorizontal: 14,
+            height: 44,
+            borderRadius: 14,
+            backgroundColor: C.s1,
+          }}
+          pressed={{ backgroundColor: C.s2 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.fg }} />
+          <T style={{ flex: 1 }} lines={1}>
+            {checks} to check
+          </T>
+          <Icon name="chevR" size={18} color={C.fg3} />
+        </Tap>
+      ) : null}
       {view === 'cal' ? (
         <View style={{ borderTopWidth: 0.5, borderTopColor: C.line, paddingTop: 4 }}>
           <CalendarGrid month={p.start} from={p.start} to={p.end} selected={day} onPick={setDay} marks={marks} />

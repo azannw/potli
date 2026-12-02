@@ -1,6 +1,7 @@
 package com.azannw.split
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.uimanager.ViewManager
@@ -42,6 +44,12 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
 
   init {
     ctx.addActivityEventListener(this)
+    MoneyListener.live = ctx
+  }
+
+  override fun invalidate() {
+    if (MoneyListener.live === ctx) MoneyListener.live = null
+    super.invalidate()
   }
 
   override fun getName() = "Hisaab"
@@ -206,12 +214,65 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     fun bool(k: String) = info.hasKey(k) && !info.isNull(k) && info.getBoolean(k)
     fun int(k: String, d: Int) = if (info.hasKey(k) && !info.isNull(k)) info.getInt(k) else d
     e.putBoolean("quickAdd", bool("quickAdd"))
+    e.putBoolean("capture", bool("capture"))
     e.putString("lastLogged", str("lastLogged"))
     e.putBoolean("reminder", bool("reminder"))
     e.putInt("hour", int("hour", 21))
     e.putInt("minute", int("minute", 30))
     e.apply()
     Notifier.refresh(ctx)
+  }
+
+  // ------------------------------------------------------------ record from notifications
+
+  /** The queue MoneyListener keeps: one JSON object per line. */
+  @ReactMethod
+  fun takeCaptures(promise: Promise) {
+    io.execute {
+      try {
+        promise.resolve(MoneyListener.read(ctx))
+      } catch (e: Exception) {
+        promise.reject("captures", e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun dropCaptures(ids: ReadableArray) {
+    val set = (0 until ids.size()).mapNotNull { ids.getString(it) }.toSet()
+    io.execute {
+      try {
+        MoneyListener.drop(ctx, set)
+      } catch (_: Exception) {}
+    }
+  }
+
+  @ReactMethod
+  fun captureAccess(promise: Promise) {
+    promise.resolve(NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName))
+  }
+
+  /** Straight to Potli's own switch on Android 11+, the list of apps before that. */
+  @ReactMethod
+  fun openCaptureAccess() {
+    val component = ComponentName(ctx, MoneyListener::class.java).flattenToString()
+    val direct = Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")
+      .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", component)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val list = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+      if (Build.VERSION.SDK_INT >= 30) ctx.startActivity(direct) else ctx.startActivity(list)
+    } catch (_: Exception) {
+      ctx.startActivity(list)
+    }
+  }
+
+  /** App info, where "Allow restricted settings" lives for an app installed from a file. */
+  @ReactMethod
+  fun openAppInfo() {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ctx.startActivity(intent)
   }
 
   @ReactMethod

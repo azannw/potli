@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Linking, Modal, Pressable, StatusBar, View } from 'react-native';
+import { AppState, BackHandler, DeviceEventEmitter, Linking, Modal, Pressable, StatusBar, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNavigationContainerRef, DarkTheme, NavigationContainer, StackActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -8,7 +8,17 @@ import { C, F } from './src/theme';
 import { myGroups, useUid } from './src/data';
 import { UidContext } from './src/uid';
 import { Button, Logo, T, toast, ToastHost } from './src/ui';
-import { askForQuickAddOnce, catchUp, getBook, loadBook, Native, setSettings, syncNotifications, useReady } from './src/book/store';
+import {
+  askForQuickAddOnce,
+  catchUp,
+  getBook,
+  ingestCaptures,
+  loadBook,
+  Native,
+  setSettings,
+  syncNotifications,
+  useReady,
+} from './src/book/store';
 import { groupTarget, type Stack } from './src/nav';
 import Main from './src/screens/Main';
 import Add from './src/screens/Add';
@@ -27,6 +37,7 @@ import Group from './src/screens/Group';
 import Expense from './src/screens/Expense';
 import Settle from './src/screens/Settle';
 import Pay from './src/screens/Pay';
+import Check from './src/screens/Check';
 
 const Nav = createNativeStackNavigator<Stack>();
 const nav = createNavigationContainerRef<Stack>();
@@ -88,6 +99,13 @@ async function openGroupsLink() {
   // Already looking at it: stay, rather than slide the same group in again.
   if (cur?.name === 'Group' && (cur.params as { gid?: string } | undefined)?.gid === target.id) return;
   openGroup(target.id, target.name || undefined);
+}
+
+/** Bank and wallet notifications the phone queued become entries; say so when the app is in front. */
+function readCaptures() {
+  ingestCaptures().then((n) => {
+    if (n > 0 && AppState.currentState === 'active') toast(n === 1 ? 'Added 1 from a notification' : `Added ${n} from notifications`);
+  });
 }
 
 function Splash() {
@@ -199,7 +217,11 @@ export default function App() {
       setLocked(getBook().settings.lock);
       setLockKnown(true);
       askForQuickAddOnce();
+      readCaptures();
     });
+    // A notification read while the app is open comes in at once.
+    const sub = DeviceEventEmitter.addListener('potliCapture', readCaptures);
+    return () => sub.remove();
   }, []);
 
   // Back in the app: catch up repeating entries, refresh the notification, lock again if away long.
@@ -209,6 +231,7 @@ export default function App() {
       if (s === 'active') {
         catchUp();
         syncNotifications();
+        readCaptures();
         if (getBook().settings.lock && awayAt.current && Date.now() - awayAt.current > RELOCK_MS) setLocked(true);
         awayAt.current = null;
       }
@@ -302,6 +325,7 @@ export default function App() {
                 <Nav.Screen name="Expense" component={Expense} options={{ animation: 'slide_from_bottom' }} />
                 <Nav.Screen name="Settle" component={Settle} />
                 <Nav.Screen name="Pay" component={Pay} options={{ animation: 'slide_from_bottom' }} />
+                <Nav.Screen name="Check" component={Check} />
               </Nav.Navigator>
             </NavigationContainer>
             <ToastHost />
