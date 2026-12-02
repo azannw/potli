@@ -4,22 +4,30 @@
 
 <p align="center">Track your money and split costs with friends.</p>
 
-## What you can do
+## Get Potli
+
+Download the APK from the [latest release](https://github.com/azannw/potli/releases/latest) and open it on your Android phone.
+
+## Main features
+
+- **Adds your payments by itself.** When your bank or wallet sends an alert, as an app notification or an SMS, Potli reads it and adds the payment for you. If the same payment comes twice, Potli adds it only once.
+- **Saves where you paid.** Turn on "Save where I spend" and Potli uses your phone's location to save the place of each payment, for example "Main Market, Lahore".
+- **Splits costs with friends.** Make a group with friends or flatmates, add shared costs, and see who owes whom.
+
+## More you can do
 
 - Add your expenses, income and transfers between your accounts.
 - See your money by day, on a calendar or by month.
 - See where your money goes, by category, for a week, a month or a year.
 - Set a monthly budget.
 - Add a note, a description and a photo of the receipt.
-- Let Potli add payments from your bank and wallet alerts.
 - Bring your entries from a Money Manager backup.
 - Use Potli on your computer over Wi-Fi.
-- Split costs in a group with friends or flatmates, and see who owes whom.
 - Lock the app and hide your amounts.
 
 ## Your data
 
-Your own money stays on your phone. Only groups go online.
+Your own money and places stay on your phone. Only groups go online.
 
 ## Contact
 
