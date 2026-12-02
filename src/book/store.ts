@@ -62,6 +62,11 @@ export interface NativeApi {
   /** The app's version name and build number. */
   version?: string;
   build?: number;
+  /** The version this phone ran before, only on the first start after an update. */
+  updatedFrom?: string;
+  /** A newer Potli on GitHub ({version, url}), or null. Checks at most once a day. */
+  updateCheck?(): Promise<{ version: string; url: string } | null>;
+  updateDismiss?(version: string): void;
   setTextSize?(scale: number): void;
 }
 

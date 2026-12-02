@@ -8,7 +8,7 @@ import { sourceName, WHY_LABEL, type Seen } from '../../book/capture';
 import { plain, rsx } from '../../money';
 import type { Txn } from '../../book/model';
 import { addDays, byDay, counts, DAYS, inRange, iso, MONTHS, monthDiff, monthFigures, namedPeriod, parts, periodAt, shiftPeriod, statAmount, weekday } from '../../book/calc';
-import { CalendarGrid, cellAmount, MonthSheet, PeriodBar, PillButton, TxnRow, useFmt, type DayMark } from '../../parts';
+import { CalendarGrid, cellAmount, MonthSheet, PeriodBar, PillButton, TxnRow, UpdateBanner, useFmt, type DayMark } from '../../parts';
 import type { Stack, TabKey } from '../../nav';
 
 type View3 = 'daily' | 'cal' | 'monthly';
@@ -305,6 +305,7 @@ export default function Activity({
           </>
         }
       />
+      <UpdateBanner />
       <View style={{ flex: 1 }} {...swipe.panHandlers}>
         {view === 'monthly' ? (
           <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>

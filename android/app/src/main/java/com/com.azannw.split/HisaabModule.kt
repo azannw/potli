@@ -97,8 +97,34 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
     @Suppress("DEPRECATION")
     val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
-    return mutableMapOf("version" to (info.versionName ?: ""), "build" to build)
+    // The version this phone ran before, once, on the first start after an update.
+    val p = Notifier.prefs(ctx)
+    val was = p.getString("lastVersion", null)
+    val now = info.versionName ?: ""
+    if (was != now) p.edit().putString("lastVersion", now).apply()
+    val map = mutableMapOf<String, Any>("version" to now, "build" to build)
+    if (was != null && was != now && Updates.newer(now, was)) map["updatedFrom"] = was
+    return map
   }
+
+  /** Checks GitHub when the last check is a day old; resolves {version, url} of a newer Potli, or null. */
+  @ReactMethod
+  fun updateCheck(promise: Promise) {
+    Updates.ensure(ctx) {
+      val f = Updates.found(ctx)
+      promise.resolve(
+        f?.let { (v, url) ->
+          Arguments.createMap().apply {
+            putString("version", v)
+            putString("url", url)
+          }
+        },
+      )
+    }
+  }
+
+  @ReactMethod
+  fun updateDismiss(version: String) = Updates.dismiss(ctx, version)
 
   /** A photo for an entry: "camera" takes one, "gallery" picks one. Resolves its saved path, or null. */
   @ReactMethod

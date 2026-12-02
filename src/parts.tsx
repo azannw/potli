@@ -1,11 +1,11 @@
 // Pieces shared by several screens: money text that respects "hide amounts",
 // the one-line entry row, the calendar grid, the month picker and the
 // people-rows picker (group expenses and Split).
-import React, { useMemo, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AppState, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { C, F } from './theme';
-import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap } from './ui';
-import { useBookValue } from './book/store';
+import { Button, Check, Icon, IconBtn, Potli, Row, Sheet, T, Tabs, Tap, toast } from './ui';
+import { Native, useBookValue } from './book/store';
 import type { Book, Txn } from './book/model';
 import {
   addDays,
@@ -518,6 +518,68 @@ export function MonthSheet({
  * with an arrow either side to step them (a tap on them opens a picker), and on
  * the right what to show.
  */
+let toldUpdated = false;
+
+/**
+ * "1.0.2 is out · Get it": shown when GitHub has a newer Potli. The check runs
+ * at most once a day (on the phone side), on open and on coming back to the app.
+ * Also says "Updated to 1.0.2" once, on the first start after an update.
+ */
+export function UpdateBanner() {
+  const [found, setFound] = useState<{ version: string; url: string } | null>(null);
+  useEffect(() => {
+    if (Native?.updatedFrom && Native.version && !toldUpdated) {
+      toldUpdated = true;
+      // After the first frame: the toast host mounts after the screens.
+      setTimeout(() => toast(`Updated to ${Native?.version}`), 700);
+    }
+    const look = () => Native?.updateCheck?.().then(setFound).catch(() => {});
+    look();
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && look());
+    return () => sub.remove();
+  }, []);
+  if (!found) return null;
+  const close = () => {
+    Native?.updateDismiss?.(found.version);
+    setFound(null);
+  };
+  return (
+    <View style={pu.wrap}>
+      <View style={pu.icon}>
+        <Potli size={14} color={C.on} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T style={{ fontFamily: F.semibold }}>{found.version} is out</T>
+        {Native?.version ? <T style={{ color: C.fg2, fontSize: 12 }}>You have {Native.version}</T> : null}
+      </View>
+      <Pressable onPress={() => Linking.openURL(found.url).catch(() => {})} style={pu.go} accessibilityRole="button" accessibilityLabel={`Get Potli ${found.version}`}>
+        <T style={{ fontFamily: F.semibold, fontSize: 13, color: C.on }}>Get it</T>
+      </Pressable>
+      <IconBtn icon="x" a11y="Hide" color={C.fg3} onPress={close} />
+    </View>
+  );
+}
+
+const pu = {
+  wrap: {
+    marginHorizontal: 16,
+    marginTop: 4,
+    marginBottom: 8,
+    backgroundColor: C.s1,
+    borderWidth: 1,
+    borderColor: C.line3,
+    borderRadius: 14,
+    paddingLeft: 12,
+    paddingRight: 4,
+    paddingVertical: 8,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 10,
+  },
+  icon: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.fg, alignItems: 'center' as const, justifyContent: 'center' as const },
+  go: { backgroundColor: C.fg, borderRadius: 9, paddingVertical: 6, paddingHorizontal: 11 },
+};
+
 export function PeriodBar({
   label,
   sub,

@@ -29,6 +29,7 @@ object Notifier {
   const val CH_DAILY = "daily"
   const val CH_REMINDERS = "reminders"
   const val CH_PC = "pc"
+  const val CH_UPDATES = "updates"
   private const val ID_QUICK = 71
   private const val ID_DAILY = 72
   const val ACTION_DAILY = "com.azannw.split.DAILY"
@@ -39,6 +40,11 @@ object Notifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = ctx.getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel(CH_REMINDERS, "Reminders from groups", NotificationManager.IMPORTANCE_HIGH))
+    nm.createNotificationChannel(
+      NotificationChannel(CH_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "When a new Potli is out"
+      },
+    )
     nm.createNotificationChannel(
       NotificationChannel(CH_QUICK, "Quick add", NotificationManager.IMPORTANCE_LOW).apply {
         setShowBadge(false)
@@ -182,5 +188,11 @@ object Notifier {
 class AlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     Notifier.onAlarm(context, intent.action)
+    // The daily update check, and one after a restart or an install, without opening the app.
+    if (intent.action == Updates.ACTION || intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+      // The check goes over the network: keep the receiver alive until it ends.
+      val pending = goAsync()
+      Updates.ensure(context) { pending.finish() }
+    }
   }
 }

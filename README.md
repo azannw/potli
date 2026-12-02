@@ -6,7 +6,7 @@
 
 ## Get Potli
 
-Download the APK from the [latest release](https://github.com/azannw/potli/releases/latest) and open it on your Android phone.
+Download the APK from the [latest release](https://github.com/azannw/potli/releases/latest) and open it on your Android phone. When a new version is out, Potli tells you.
 
 ## Main features
 
