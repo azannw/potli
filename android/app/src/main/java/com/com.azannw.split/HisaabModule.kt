@@ -107,11 +107,15 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
     return map
   }
 
-  /** Checks GitHub when the last check is a day old; resolves {version, url} of a newer Potli, or null. */
+  /**
+   * Resolves {version, url} of a newer Potli, or null. On opening the app it asks
+   * GitHub when the last check is 30 minutes old; `now` (Check for updates) always
+   * asks, and also returns a version whose banner was closed.
+   */
   @ReactMethod
-  fun updateCheck(promise: Promise) {
-    Updates.ensure(ctx) {
-      val f = Updates.found(ctx)
+  fun updateCheck(now: Boolean, promise: Promise) {
+    Updates.ensure(ctx, if (now) 0L else Updates.ON_OPEN) {
+      val f = Updates.found(ctx, all = now)
       promise.resolve(
         f?.let { (v, url) ->
           Arguments.createMap().apply {

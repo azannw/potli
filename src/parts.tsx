@@ -521,8 +521,8 @@ export function MonthSheet({
 let toldUpdated = false;
 
 /**
- * "1.0.2 is out · Get it": shown when GitHub has a newer Potli. The check runs
- * at most once a day (on the phone side), on open and on coming back to the app.
+ * "1.0.2 is out · Get it": shown when GitHub has a newer Potli. It checks on
+ * open and on coming back to the app, at most every 30 minutes (phone side).
  * Also says "Updated to 1.0.2" once, on the first start after an update.
  */
 export function UpdateBanner() {
@@ -533,7 +533,7 @@ export function UpdateBanner() {
       // After the first frame: the toast host mounts after the screens.
       setTimeout(() => toast(`Updated to ${Native?.version}`), 700);
     }
-    const look = () => Native?.updateCheck?.().then(setFound).catch(() => {});
+    const look = () => Native?.updateCheck?.(false).then(setFound).catch(() => {});
     look();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && look());
     return () => sub.remove();

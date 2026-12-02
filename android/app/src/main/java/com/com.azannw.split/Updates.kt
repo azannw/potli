@@ -12,15 +12,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Tells you when a newer Potli is on GitHub. Once a day it reads the latest
- * release (one request, nothing about you is sent), keeps what it found for the
+ * Tells you when a newer Potli is on GitHub. It reads the latest release (one
+ * request, nothing about you is sent) each time the app opens (at most every
+ * 30 minutes) and every 12 hours in the background, keeps what it found for the
  * banner in the app, and posts one notification per new version.
  */
 object Updates {
   const val ACTION = "com.azannw.split.UPDATE_CHECK"
   private const val CODE = 3
   private const val ID = 73
-  private const val DAY = 24L * 60 * 60 * 1000
+  private const val MIN = 60L * 1000
+  /** On opening the app: fresh enough if checked in the last 30 minutes. */
+  const val ON_OPEN = 30 * MIN
+  /** In the background: every 12 hours. */
+  private const val EVERY = 12 * 60 * MIN
   private const val API = "https://api.github.com/repos/azannw/potli/releases/latest"
   const val PAGE = "https://github.com/azannw/potli/releases/latest"
 
@@ -40,23 +45,24 @@ object Updates {
     return false
   }
 
-  /** What the banner shows: the newer version and its page, or null. */
-  fun found(ctx: Context): Pair<String, String>? {
+  /** The newer version and the page to get it, or null. `all` also returns one the banner was closed for. */
+  fun found(ctx: Context, all: Boolean = false): Pair<String, String>? {
     val p = Notifier.prefs(ctx)
     val tag = p.getString("updTag", null) ?: return null
-    if (!newer(tag, mine(ctx)) || p.getString("updDismissed", null) == tag) return null
-    return tag.removePrefix("v") to (p.getString("updUrl", null) ?: PAGE)
+    if (!newer(tag, mine(ctx)) || (!all && p.getString("updDismissed", null) == tag)) return null
+    // The latest release, not this tag's page: a newer one may be out by the time it is tapped.
+    return tag.removePrefix("v") to PAGE
   }
 
   fun dismiss(ctx: Context, version: String) {
     Notifier.prefs(ctx).edit().putString("updDismissed", "v" + version.removePrefix("v")).apply()
   }
 
-  /** Checks now when the last check is about a day old, and books the next one. */
-  fun ensure(ctx: Context, done: (() -> Unit)? = null) {
+  /** Checks now when the last check is older than `maxAge` (0: always), and books the next background one. */
+  fun ensure(ctx: Context, maxAge: Long = EVERY - 60 * MIN, done: (() -> Unit)? = null) {
     schedule(ctx)
     val last = Notifier.prefs(ctx).getLong("updCheckedAt", 0)
-    if (System.currentTimeMillis() - last > DAY - 60 * 60 * 1000) check(ctx, done) else done?.invoke()
+    if (System.currentTimeMillis() - last >= maxAge) check(ctx, done) else done?.invoke()
   }
 
   fun schedule(ctx: Context) {
@@ -64,7 +70,7 @@ object Updates {
     val intent = Intent(ctx, AlarmReceiver::class.java).setAction(ACTION)
     val pi = PendingIntent.getBroadcast(ctx, CODE, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     // Inexact: an update a few hours late is fine, and it needs no exact-alarm permission.
-    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + DAY, pi)
+    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + EVERY, pi)
   }
 
   fun check(ctx: Context, done: (() -> Unit)? = null) {
@@ -79,11 +85,10 @@ object Updates {
         if (c.responseCode == 200) {
           val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
           val tag = json.optString("tag_name")
-          val url = json.optString("html_url").ifEmpty { PAGE }
           val p = Notifier.prefs(app)
-          p.edit().putString("updTag", tag).putString("updUrl", url).putLong("updCheckedAt", System.currentTimeMillis()).apply()
-          if (tag.isNotEmpty() && newer(tag, mine(app)) && p.getString("updNotified", null) != tag) {
-            notify(app, tag.removePrefix("v"), url)
+          p.edit().putString("updTag", tag).putLong("updCheckedAt", System.currentTimeMillis()).apply()
+          // Told only once it showed: with notifications off, the next check tries again.
+          if (tag.isNotEmpty() && newer(tag, mine(app)) && p.getString("updNotified", null) != tag && notify(app, tag.removePrefix("v"))) {
             p.edit().putString("updNotified", tag).apply()
           }
         }
@@ -96,13 +101,14 @@ object Updates {
     }.start()
   }
 
-  private fun notify(ctx: Context, version: String, url: String) {
+  /** True when the notification was posted. */
+  private fun notify(ctx: Context, version: String): Boolean {
     val nm = NotificationManagerCompat.from(ctx)
-    if (!nm.areNotificationsEnabled()) return
+    if (!nm.areNotificationsEnabled()) return false
     val open = PendingIntent.getActivity(
       ctx,
       CODE,
-      Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      Intent(Intent.ACTION_VIEW, Uri.parse(PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val n = NotificationCompat.Builder(ctx, Notifier.CH_UPDATES)
@@ -112,9 +118,11 @@ object Updates {
       .setContentIntent(open)
       .setAutoCancel(true)
       .build()
-    try {
+    return try {
       nm.notify(ID, n)
+      true
     } catch (e: SecurityException) {
+      false
     }
   }
 }

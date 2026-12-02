@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, PermissionsAndroid, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, AppState, Linking, PermissionsAndroid, Platform, Pressable, ScrollView, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C, F } from '../../theme';
 import { Box, Button, Choices, Item, Nav, Screen, Sheet, Switch, T, toast } from '../../ui';
@@ -144,6 +144,18 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
     }
     const ok = await Native.unlock(on ? 'Turn on app lock' : 'Turn off app lock');
     if (ok) setSettings({ lock: on });
+  };
+
+  // Asks GitHub now, even if the app checked a moment ago.
+  const [checking, setChecking] = useState(false);
+  const checkUpdates = async () => {
+    if (checking || !Native?.updateCheck) return;
+    setChecking(true);
+    const found = await Native.updateCheck(true).catch(() => undefined);
+    setChecking(false);
+    if (found === undefined) toast('Could not check. Check your internet.');
+    else if (found) toast(`Potli ${found.version} is out`, { label: 'Get it', onPress: () => Linking.openURL(found.url).catch(() => {}) });
+    else toast('You have the latest Potli');
   };
 
   const backup = async () => {
@@ -336,6 +348,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
           Accounts and entries stay on this phone. Only groups use the internet. Back up before you uninstall the app.
         </T>
         <Box>
+          <Item label="Check for updates" value={checking ? 'Checking…' : Native?.version} onPress={checkUpdates} />
           <Item label="About" chevron onPress={() => navigation.navigate('About')} />
         </Box>
         <T v="label" style={{ textAlign: 'center' }}>
