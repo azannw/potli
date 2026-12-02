@@ -14,7 +14,7 @@ describe('a saved place', () => {
   });
 
   test('a spot without a name is still a place', () => {
-    expect(cleanPlace({ lat: 31.72, lng: 74.05 })).toEqual({ lat: 31.72, lng: 74.05 });
+    expect(cleanPlace({ lat: 31.51, lng: 74.34 })).toEqual({ lat: 31.51, lng: 74.34 });
   });
 
   test.each([[null], ['Main Market'], [{ lat: 91, lng: 0 }], [{ lat: 0, lng: 181 }], [{ lat: '33', lng: 73 }], [{ lat: NaN, lng: 1 }]])('%p is not a place', (p) => {
@@ -22,9 +22,9 @@ describe('a saved place', () => {
   });
 
   test('survives a backup, and a broken one is dropped without losing the entry', () => {
-    const book: Book = { ...freshBook(), txns: [txn({ place: { lat: 31.72, lng: 74.05, name: 'Main Market, Lahore' } }), txn({ id: 't2', place: { lat: 200, lng: 1 } as never })] };
+    const book: Book = { ...freshBook(), txns: [txn({ place: { lat: 31.51, lng: 74.34, name: 'Main Market, Lahore' } }), txn({ id: 't2', place: { lat: 200, lng: 1 } as never })] };
     const back = cleanBook(JSON.parse(JSON.stringify(book)))!;
-    expect(back.txns[0].place).toEqual({ lat: 31.72, lng: 74.05, name: 'Main Market, Lahore' });
+    expect(back.txns[0].place).toEqual({ lat: 31.51, lng: 74.34, name: 'Main Market, Lahore' });
     expect(back.txns[1].place).toBeUndefined();
     expect(back.txns).toHaveLength(2);
   });
@@ -52,16 +52,16 @@ describe('a bank alert keeps the place of the moment it arrived', () => {
   const at = new Date(2025, 8, 27, 10, 2).getTime();
 
   test('the phone queue carries the spot', () => {
-    const [c] = parseQueue(JSON.stringify({ id: 'x1', pkg: SMS, title: 'HBL', text, at, lat: 31.72, lng: 74.05 }));
-    expect(c).toMatchObject({ lat: 31.72, lng: 74.05 });
+    const [c] = parseQueue(JSON.stringify({ id: 'x1', pkg: SMS, title: 'HBL', text, at, lat: 31.51, lng: 74.34 }));
+    expect(c).toMatchObject({ lat: 31.51, lng: 74.34 });
   });
 
   test('a recorded entry and a check item both get it', () => {
     const withAccount: Book = { ...freshBook(), accounts: [...freshBook().accounts, { id: 'a-hbl', name: 'HBL', group: 'bank', start: 0 }] };
-    const rec = applyCaptures(withAccount, [{ id: 'x1', pkg: SMS, title: 'HBL', text, at, lat: 31.72, lng: 74.05 }], at, () => 'n1');
-    expect(rec.book.txns[0].place).toEqual({ lat: 31.72, lng: 74.05 });
-    const chk = applyCaptures(freshBook(), [{ id: 'x2', pkg: SMS, title: 'HBL', text, at, lat: 31.72, lng: 74.05 }], at, () => 'n2');
-    expect(chk.book.captures![0]).toMatchObject({ state: 'check', place: { lat: 31.72, lng: 74.05 } });
+    const rec = applyCaptures(withAccount, [{ id: 'x1', pkg: SMS, title: 'HBL', text, at, lat: 31.51, lng: 74.34 }], at, () => 'n1');
+    expect(rec.book.txns[0].place).toEqual({ lat: 31.51, lng: 74.34 });
+    const chk = applyCaptures(freshBook(), [{ id: 'x2', pkg: SMS, title: 'HBL', text, at, lat: 31.51, lng: 74.34 }], at, () => 'n2');
+    expect(chk.book.captures![0]).toMatchObject({ state: 'check', place: { lat: 31.51, lng: 74.34 } });
   });
 
   test('no spot, no place', () => {

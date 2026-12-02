@@ -12,7 +12,7 @@ const checker = (book: Book) => (raw: unknown): Txn | null => {
 const base = (): Book => ({
   ...freshBook(),
   txns: [
-    { id: 't1', kind: 'expense', amount: 98000, date: '2026-12-02', account: 'a-bank', cat: 'e0', note: 'KFC', created: 5, place: { lat: 31.7, lng: 74.0, name: 'Main Market, Lahore' } },
+    { id: 't1', kind: 'expense', amount: 98000, date: '2026-12-02', account: 'a-bank', cat: 'e0', note: 'KFC', created: 5, place: { lat: 31.5, lng: 74.3, name: 'Main Market, Lahore' } },
     { id: 't2', kind: 'expense', amount: 90000, date: '2026-12-01', account: 'a-cash', cat: 'e0', note: 'Dinner', created: 4, split: { gid: 'G', eid: 'E', group: 'QA Walk', share: 30000 } },
   ],
 });
