@@ -399,3 +399,44 @@ describe('a bank text from an unknown sender', () => {
     expect(out?.seen).toMatchObject({ state: 'recorded', source: 'mcb', sure: true });
   });
 });
+
+// Everyday Pakistani payments that name a wallet but are money to someone else:
+// they stay spending, never a transfer to your own wallet.
+describe('money to someone else\'s wallet', () => {
+  const T = new Date(2026, 11, 3, 16, 0).getTime();
+  const one = (pkg: string, title: string, text: string) => decide(book(), { id: 'x', pkg, title, text, at: T }, 'tx', T);
+
+  test("to a friend's Easypaisa account from your bank", () => {
+    const out = one('invo8.meezan.mb', 'Meezan Bank Alert', 'PKR 5,000.00 transferred to ALI RAZA Easypaisa A/C 0345****678 from your A/C ****1234 on 03-Dec-2026');
+    expect(out?.txn).toMatchObject({ kind: 'expense', amount: 500000, account: 'a-mzn' });
+  });
+
+  test('a JazzCash load to a phone number', () => {
+    const out = one(SMS, 'HBL', 'Rs.500.00 debited from your A/C ****1234 for JazzCash Wallet Load to 03001234567 on 03-Dec-26');
+    expect(out?.txn).toMatchObject({ kind: 'expense', amount: 50000 });
+  });
+
+  test("a biller's receipt naming your bank teaches nothing about its sender", () => {
+    const receipt = 'Dear customer, your payment of Rs. 2,970 for PTCL bill paid via HBL is received. Thank you';
+    const app = 'PKR 2,970.00 paid to PTCL from your account ****1234';
+    const b = applyCaptures(
+      book(),
+      [
+        { id: 'p1', pkg: SMS, title: 'PTCL', text: receipt, at: T },
+        { id: 'p2', pkg: 'com.hbl.android.hblmobilebanking', title: 'HBL', text: app, at: T + 10_000 },
+      ],
+      T + 60_000,
+      () => 'tp',
+    ).book;
+    expect(b.settings.smsSenders).toBeUndefined();
+    expect(b.txns.filter((t) => t.auto)).toHaveLength(1);
+  });
+
+  test('a learned sender is not trusted for a text that names another bank', () => {
+    const base = book();
+    const taught = { ...base, settings: { ...base.settings, smsSenders: { '1234': 'hbl' } } };
+    const out = decide(taught, { id: 'y', pkg: SMS, title: '1234', text: 'PKR 800.00 debited from your Meezan A/C ****5678 at KFC on 03-Dec-2026', at: T }, 'ty', T);
+    expect(out?.seen.source).toBe('meezan');
+    expect(out?.seen.sure).toBe(false);
+  });
+});

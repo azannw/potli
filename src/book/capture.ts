@@ -554,9 +554,11 @@ export function readCapture(c: Capture, senders?: Record<string, string>): Read 
   let src = SOURCES.find((s) => s.pkgs.includes(c.pkg));
   let sure = !!src;
   if (!src && sms) {
-    // A sender learned from the bank's own app alert counts as the bank.
-    const learned = senders?.[title.trim().toUpperCase()];
-    src = senderSource(title) ?? SOURCES.find((s) => s.id === learned);
+    // A sender learned from the bank's own app alert counts as the bank, unless the
+    // text names another bank: then it is not that bank's alert.
+    const learned = SOURCES.find((s) => s.id === senders?.[title.trim().toUpperCase()]);
+    const namesOther = !!learned && SOURCES.some((s) => s.id !== learned.id && s.words.some((w) => hasWord(lower, w)));
+    src = senderSource(title) ?? (namesOther ? undefined : learned);
     sure = !!src;
   }
   // Named in the text, from a short code or a name (never from a personal number).
@@ -590,12 +592,13 @@ export function readCapture(c: Capture, senders?: Record<string, string>): Read 
     if (title) out.merchant = title;
     if (src) out.sure = true;
   }
+  if (out.kind === 'expense' && hasWord(lower, 'atm') && /\bwithdr|\bcash\s*(?:out|w\/?d)\b|\bcwd\b/.test(lower)) out.atm = true;
   // Money between your own accounts: "to your NayaPay wallet", "from your HBL account", a
   // wallet loaded "from Meezan Bank" or "through Meezan-1234 linked account", and the bank's
-  // own side of it, "debited as NAYAPAY - Load Wallet". The other side is a bank, not a
-  // person or a shop: it is a transfer, not spending or income.
-  if (out.kind === 'expense' && hasWord(lower, 'atm') && /\bwithdr|\bcash\s*(?:out|w\/?d)\b|\bcwd\b/.test(lower)) out.atm = true;
-  const who = (out.merchant ?? '').toLowerCase();
+  // own side of it, "debited as NAYAPAY - Load Wallet". Only words that say the other side
+  // is YOURS count. "Transferred to ALI KHAN Easypaisa" is money into Ali's wallet, spent:
+  // naming a wallet is only a hint, and so is a wallet load to a phone number, which can be anyone's.
+  const toNumber = /(?<!\d)(?:\+?92|0)3\d{2}[\s*x\d-]{6,}/i.test(text);
   const others = SOURCES.filter((s) => s.id !== src?.id);
   const other = others.find((s) =>
     s.words.some((w) => {
@@ -604,14 +607,16 @@ export function readCapture(c: Capture, senders?: Record<string, string>): Read 
         new RegExp(`\\b(?:to|from|into)\\s+your\\s+(?:own\\s+)?${W}\\b`).test(lower) ||
         new RegExp(`\\b(?:loaded|added|topped up)\\s+(?:\\S+\\s+){0,4}?(?:through|from|via|using)\\s+(?:your\\s+)?${W}\\b`).test(lower) ||
         new RegExp(`\\b${W}[\\s*x\\d-]*\\blinked\\s+(?:a\\/?c|acc(?:oun)?t|bank)\\b`).test(lower) ||
-        (new RegExp(`\\b${W}\\s*[-:\\u2013]?\\s*(?:wallet\\s+)?(?:load|top[- ]?up)(?:\\s+wallet)?\\b`).test(lower) && !hasWord(lower, 'mobile load')) ||
-        (who !== '' && !/\batm\b/.test(who) && hasWord(who, w))
+        (!toNumber &&
+          !hasWord(lower, 'mobile load') &&
+          new RegExp(`\\b${W}\\s*[-:\\u2013]?\\s*(?:wallet\\s+)?(?:load|top[- ]?up)(?:\\s+wallet)?\\b`).test(lower))
       );
     }),
   );
   if (other && !out.atm) out.other = other.id;
   else if (!out.atm) {
-    // Only a hint: the other side's IBAN, or another bank named anywhere.
+    // Only a hint, for when the other bank's own alert comes too: the other side's IBAN,
+    // the wallet the money went to, or another bank named anywhere.
     const iban = all(/\bPK\d{2}\s?([A-Z]{4})/gi, text)
       .map((m) => others.find((s) => s.iban === m[1].toUpperCase()))
       .find(Boolean);
@@ -932,7 +937,10 @@ function senderToLearn(twin: Seen, c: Capture, r: Read): { from: string; source:
     named = twin.source;
     sure = r;
   } else return undefined;
-  if (!from || !named || !sure.sure || sure.source !== named || isPhone(from)) return undefined;
+  // The text must be the bank's alert about YOUR account (its last digits), not a shop's
+  // or a biller's receipt that happens to name the bank.
+  const ownDigits = SMS_APPS.includes(c.pkg) && !r.sure ? r.last4 : twin.last4;
+  if (!from || !named || !ownDigits || !sure.sure || sure.source !== named || isPhone(from)) return undefined;
   return { from: from.toUpperCase().slice(0, 40), source: named };
 }
 
