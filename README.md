@@ -45,6 +45,4 @@ Play Protect warns about apps that are not from the Play Store, more so when the
 
 Your own money and places stay on your phone. 
 
-## Contact
 
-hi@azanw.com
