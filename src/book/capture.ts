@@ -939,9 +939,9 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   }
 
   const account = resolveAccount(book, r);
-  // Cash from a machine: it moved to your Cash, and only the fee was spent.
-  const cash = r.atm && account ? cashAccount(book) : undefined;
-  if (r.atm && account && cash && cash !== account && !book.settings.captureManual) {
+  // Cash from a machine, when you turned that on: it moved to your Cash, and only the fee was spent.
+  const cash = r.atm && account && book.settings.atmToCash ? cashAccount(book) : undefined;
+  if (cash && account && cash !== account && !book.settings.captureManual) {
     const { cash: notes, fee } = atmSplit(r.amount);
     const handMoved = book.txns.find(
       (t) => !t.auto && t.amount === (notes || fee) && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,

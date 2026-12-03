@@ -42,6 +42,7 @@ import { computeSplit, plain } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
 import { fromHistory, guessCat, resolveAccount } from '../book/capture';
+import { noteHints, noteIndex } from '../book/notes';
 
 import { dividesByZero, evalExpr, hasOp, pressKey, showExpr } from '../book/keypad';
 import { CalcKeys } from '../calculator';
@@ -193,6 +194,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const descing = useRef(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [typing, setTyping] = useState(false);
+  // The note has the keyboard: notes written before are offered under it.
+  const [noteOn, setNoteOn] = useState(false);
+  // A category picked by hand here stays, whatever note is picked after it.
+  const catPicked = useRef(false);
   // Room the form does not need goes to the keys (taller keys, as Money Manager has
   // them) instead of an empty band above the amount. The keys grow ONCE, when the
   // screen opens, and after that only give room back when the form needs more.
@@ -274,6 +279,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     const sub = Keyboard.addListener('keyboardDidHide', () => {
       noteRef.current?.blur();
       setTyping(false);
+      setNoteOn(false);
     });
     // Once the keyboard is fully up, the description and what is under it sit above it.
     const shown = Keyboard.addListener('keyboardDidShow', () => {
@@ -606,6 +612,16 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     </>
   );
 
+  // Notes written before for this kind of entry, offered while the note is typed (as in Money Manager).
+  const pastNotes = useMemo(() => noteIndex(book.txns, kind), [book.txns, kind]);
+  const hints = noteOn && !existing?.adjust ? noteHints(pastNotes, note) : [];
+  const pickHint = (h: { note: string; cat?: string }) => {
+    setNote(h.note);
+    // Its usual category too, unless one was picked by hand here.
+    if (kind !== 'transfer' && h.cat && !catPicked.current && validCat(h.cat, kind)) setCat(h.cat);
+    Keyboard.dismiss();
+  };
+
   const notes = (
     <>
       {kind === 'expense' && split && splitGroup && splitResult?.ok && amount > 0 ? (
@@ -662,6 +678,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             value={cat}
             onPick={(c) => {
               setCat(c.id);
+              catPicked.current = true;
               setSheet(null);
             }}
           />
@@ -899,7 +916,32 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             ) : (
               <Item label="Account" value={names.account(account)} chevron onPress={() => setSheet('from')} />
             )}
-            <NoteRow inputRef={noteRef} value={note} onChange={setNote} onFocus={() => setTyping(true)} />
+            <NoteRow
+              inputRef={noteRef}
+              value={note}
+              onChange={setNote}
+              onFocus={() => {
+                setTyping(true);
+                setNoteOn(true);
+              }}
+            />
+            {hints.map((h) => (
+              <Pressable
+                key={h.note}
+                onPress={() => pickHint(h)}
+                accessibilityRole="button"
+                accessibilityLabel={`Use the note ${h.note}`}
+                style={({ pressed }) => [ds.hint, pressed && { backgroundColor: C.s2 }]}>
+                <T lines={1} style={{ flex: 1 }}>
+                  {h.note}
+                </T>
+                {h.cat && kind !== 'transfer' ? (
+                  <T v="sub" lines={1} style={{ maxWidth: 120 }}>
+                    {names.cat(h.cat)}
+                  </T>
+                ) : null}
+              </Pressable>
+            ))}
           </Box>
           {/* Description: its own line under the rows, as in Money Manager, with the camera
               on its right. It grows with the words; the whole form scrolls, never the line. */}
@@ -910,6 +952,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
               onFocus={() => {
                 descing.current = true;
                 setTyping(true);
+                setNoteOn(false);
                 setTimeout(() => formRef.current?.scrollToEnd({ animated: true }), 300);
               }}
               onBlur={() => (descing.current = false)}
@@ -988,9 +1031,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
 // ---------------------------------------------------------------- small parts
 
+// As in Money Manager: Expense in the middle, where the thumb is.
 const KINDS: Array<{ key: Kind; label: string }> = [
-  { key: 'expense', label: 'Expense' },
   { key: 'income', label: 'Income' },
+  { key: 'expense', label: 'Expense' },
   { key: 'transfer', label: 'Transfer' },
 ];
 
@@ -1002,11 +1046,13 @@ const ds = {
   photoX: { position: 'absolute' as const, top: 6, right: 6, width: 32, height: 32, borderRadius: 16, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: 'rgba(0,0,0,0.35)' },
   fill: { width: '100%' as const, height: '100%' as const },
   big: { flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', alignItems: 'center' as const, justifyContent: 'center' as const },
+  // A note written before, lined up under the note being typed (14 + 64 + 10).
+  hint: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, minHeight: 44, paddingLeft: 88, paddingRight: 14, borderTopWidth: 1, borderTopColor: C.line },
 };
 
 
 /**
- * Expense, Income and Transfer as three boxes under the title, as in Money
+ * Income, Expense and Transfer as three boxes under the title, as in Money
  * Manager: the chosen one is outlined and written in its colour, red, blue or
  * white, the same colour as the line under the amount and the Save key.
  */

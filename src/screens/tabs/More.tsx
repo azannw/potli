@@ -306,6 +306,14 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
               right={<Switch on={!s.captureManual} onChange={(v) => setSettings({ captureManual: !v })} a11y="Add alerts by themselves" />}
             />
           ) : null}
+          {s.capture ? (
+            <Item
+              label="ATM cash to Cash"
+              sub={s.atmToCash ? "A transfer to Cash; another bank's fee is bank charges" : 'Off: a withdrawal is spending'}
+              onPress={() => setSettings({ atmToCash: !s.atmToCash })}
+              right={<Switch on={!!s.atmToCash} onChange={(v) => setSettings({ atmToCash: v })} a11y="ATM cash to Cash" />}
+            />
+          ) : null}
           <Item
             label="Save where I spend"
             sub="The place goes with each entry, on this phone only"

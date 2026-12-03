@@ -141,6 +141,8 @@ export interface Settings {
   capture?: boolean;
   /** Recorded alerts wait in the list for a tap instead of being added by themselves. */
   captureManual?: boolean;
+  /** Cash from an ATM is a transfer to Cash, and another bank's fee is bank charges. Off: it is spending. */
+  atmToCash?: boolean;
   /** Save where I spend: the phone's location goes with each new entry. */
   place?: boolean;
   /** Learned: which account a bank's or wallet's notifications go to (source id -> account id). */

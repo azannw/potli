@@ -270,6 +270,7 @@ export function cleanBook(raw: any): Book | null {
     ...(rs.groupsList === true ? { groupsList: true } : {}),
     ...(rs.capture === true ? { capture: true } : {}),
     ...(rs.captureManual === true ? { captureManual: true } : {}),
+    ...(rs.atmToCash === true ? { atmToCash: true } : {}),
     ...(rs.place === true ? { place: true } : {}),
   };
   const captureAccounts = cleanLearned(rs.captureAccounts, 64);

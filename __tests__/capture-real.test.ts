@@ -49,7 +49,7 @@ const CASES: Case[] = [
   // ---- Banks, by SMS
   ['HBL IBFT in', SMS, 'HBL', 'PKR 15,000.00 has been credited to your A/C **1234 via IBFT from MUHAMMAD AHMED on 02-12-2026. Avl Bal PKR 120,345.00', { state: 'recorded', kind: 'income', rs: 15000, who: 'Muhammad Ahmed' }],
   ['Meezan Raast out', SMS, 'MEEZAN', 'Dear Customer, Rs.25,000.00 has been debited from your A/C ****5678 for Raast transfer to ALI KHAN on 02-DEC-26. Ref# 123456', { state: 'recorded', kind: 'expense', rs: 25000, who: 'Ali Khan' }],
-  ['HBL ATM', SMS, 'HBL', 'Cash withdrawal of Rs.10,000.00 from ATM at Main Market on 02/12/26', { state: 'recorded', kind: 'expense', rs: 10000, who: 'ATM' }],
+  ['HBL ATM', SMS, 'HBL', 'Cash withdrawal of Rs.10,000.00 from ATM at Main Market on 02/12/26', { state: 'recorded', kind: 'expense', rs: 10000, who: 'Main Market' }],
   ['HBL salary', SMS, 'HBL', 'Your A/C ****1234 has been credited with PKR 150,000.00 (Salary Dec 2026).', { state: 'recorded', kind: 'income', rs: 150000 }],
   ['HBL balance', SMS, 'HBL', 'Your available balance is PKR 12,345.00 as of 02-12-2026', { state: 'ignored' }],
   ['Alfalah OTP', SMS, '8287', 'Your OTP for transaction of PKR 4,200 at DARAZ is 123456. Do not share.', { state: 'ignored' }],
@@ -249,15 +249,23 @@ describe('between your own accounts', () => {
 });
 
 // Cash from a machine is your money moving to Cash; only another bank's fee is spent.
+// Only with "ATM cash to Cash" on: off, as it starts, a withdrawal is spending.
 describe('cash from an ATM', () => {
   const MEEZAN = 'invo8.meezan.mb';
   const T = new Date(2026, 11, 3, 18, 10).getTime();
   const atm = (rs: string, what = 'ATM Cash Withdrawal') => `PKR ${rs} is debited as ${what} from your A/C xxx1234 on 03-Dec-2026 at 18:10 TID:123456`;
   const cap = (id: string, text: string, pkg = MEEZAN, title = 'Meezan Bank Alert'): Capture => ({ id, pkg, title, text, at: T });
   let n = 0;
-  const run = (b: Book, list: Capture[]) => applyCaptures(b, list, T + 60_000, () => `a${++n}`).book;
+  const on = (b: Book): Book => ({ ...b, settings: { ...b.settings, atmToCash: true } });
+  const run = (b: Book, list: Capture[]) => applyCaptures(on(b), list, T + 60_000, () => `a${++n}`).book;
   const made = (b: Book) => b.txns.filter((t) => t.auto);
   const cat = (b: Book, id?: string) => b.cats.find((c) => c.id === id)?.name;
+
+  test('off, as it starts: a withdrawal is spending, as before', () => {
+    const b = applyCaptures(book(), [cap('w0', atm('1,034.94'))], T + 60_000, () => 'a0').book;
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 103494 });
+  });
 
   test("another bank's machine: Rs 1,000 to Cash and Rs 34.94 bank charges", () => {
     const b = run(book(), [cap('w1', atm('1,034.94')), cap('w1s', atm('1,034.94'), SMS, '8079')]);
