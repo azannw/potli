@@ -4,6 +4,12 @@
 
 <p align="center">Track your money and split costs with friends.</p>
 
+<p align="center">
+  <img src="docs/shots/activity.png" width="250" alt="Activity: a month of entries by day">
+  <img src="docs/shots/new-entry.png" width="250" alt="New entry: notes you used before show as you type">
+  <img src="docs/shots/stats.png" width="250" alt="Stats: spending by category">
+</p>
+
 ## Get Potli
 
 Download the APK from the [latest release](https://github.com/azannw/potli/releases/latest) and open it on your Android phone. When a new version is out, Potli tells you.
@@ -21,6 +27,7 @@ Download the APK from the [latest release](https://github.com/azannw/potli/relea
 - See where your money goes, by category, for a week, a month or a year.
 - Set a monthly budget.
 - Add a note, a description and a photo of the receipt.
+- Pick a note you used before while you type it.
 - Bring your entries from a Money Manager backup.
 - Use Potli on your computer over Wi-Fi.
 - Lock the app and hide your amounts.
