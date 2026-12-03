@@ -276,6 +276,8 @@ export function cleanBook(raw: any): Book | null {
   if (captureAccounts) settings.captureAccounts = captureAccounts;
   const merchantCats = cleanLearned(rs.merchantCats, 60);
   if (merchantCats) settings.merchantCats = merchantCats;
+  const selfNames = cleanLearned(rs.selfNames, 60);
+  if (selfNames) settings.selfNames = selfNames;
   const captures = cleanSeen(raw.captures);
   return {
     v: 1,

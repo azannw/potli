@@ -147,6 +147,12 @@ export interface Settings {
   captureAccounts?: Record<string, string>;
   /** Learned: the category you gave a shop (merchant key -> category id). */
   merchantCats?: Record<string, string>;
+  /**
+   * Learned: a name on alerts that is you ("sent to <your name>" from one wallet to
+   * another of yours) and the account of yours it reaches (merchant key -> account id).
+   * Kept on the phone with the rest of the book, so an update keeps it.
+   */
+  selfNames?: Record<string, string>;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

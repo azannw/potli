@@ -2,7 +2,7 @@
 // one. Written in each app's and bank's own style, with made-up names, numbers
 // and amounts. "recorded" adds an entry, "check" puts it in the list with the
 // dot, "ignored" lets it go.
-import { applyCaptures, decide, type Capture } from '../src/book/capture';
+import { applyCaptures, decide, learnFrom, type Capture } from '../src/book/capture';
 import { freshBook, type Book } from '../src/book/model';
 
 const SMS = 'com.samsung.android.messaging';
@@ -291,5 +291,54 @@ describe('cash from an ATM', () => {
     const b = run({ ...base, accounts: base.accounts.filter((a) => a.id !== 'a-cash') }, [cap('w5', atm('1,034.94'))]);
     expect(made(b)).toHaveLength(1);
     expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 103494 });
+  });
+});
+
+// "Sent to <your own name>": nothing in the alert says which account of yours. Made a
+// transfer once by you, the name is learned on the phone, and the next one goes in by itself.
+describe('your own name on an alert', () => {
+  const EASYPAISA = 'pk.com.telenor.phoenix';
+  const T = new Date(2026, 11, 3, 15, 0).getTime();
+  const SENT = "Rs. 1000 sent to Zara Noor Khan. Your wallet's seen better days.";
+  const GOT = 'You have received Rs. 1,000.00 from ZARA NOOR KHAN';
+  const cap = (id: string, pkg: string, text: string, at: number): Capture => ({ id, pkg, title: 'Alert', text, at });
+  let n = 0;
+  const run = (b: Book, list: Capture[], now = T) => applyCaptures(b, list, now + 60_000, () => `s${++n}`).book;
+  const made = (b: Book) => b.txns.filter((t) => t.auto);
+
+  // The first one went in as spending; you made it a transfer to Easypaisa.
+  function taught(): Book {
+    const b = run(book(), [cap('n1', NAYAPAY, SENT, T)]);
+    const t = made(b)[0];
+    expect(t).toMatchObject({ kind: 'expense', account: 'a-nay' });
+    const moved = { ...t, kind: 'transfer' as const, to: 'a-ep', note: '' };
+    const settings = learnFrom(b.settings, b.captures!.find((x) => x.id === 'n1')!, moved);
+    return { ...b, settings, txns: b.txns.map((x) => (x.id === t.id ? moved : x)) };
+  }
+
+  test('the next one is a transfer to that account by itself', () => {
+    const b = run(taught(), [cap('n2', NAYAPAY, SENT, T + 86_400_000)], T + 86_400_000);
+    expect(made(b)).toHaveLength(2);
+    expect(made(b)[1]).toMatchObject({ kind: 'transfer', amount: 100000, account: 'a-nay', to: 'a-ep' });
+  });
+
+  test("and Easypaisa's own alert for it adds nothing more", () => {
+    const later = T + 86_400_000;
+    const b = run(taught(), [cap('n3', NAYAPAY, SENT, later), cap('e3', EASYPAISA, GOT, later + 2_000)], later);
+    expect(made(b)).toHaveLength(2);
+  });
+
+  test("a wrong guess follows the wallet's own alert", () => {
+    const base = taught();
+    const wrong = { ...base, settings: { ...base.settings, selfNames: { 'zara noor khan': 'a-mzn' } } };
+    const later = T + 86_400_000;
+    const b = run(wrong, [cap('n4', NAYAPAY, SENT, later), cap('e4', EASYPAISA, GOT, later + 2_000)], later);
+    expect(made(b)).toHaveLength(2);
+    expect(made(b)[1]).toMatchObject({ kind: 'transfer', account: 'a-nay', to: 'a-ep' });
+  });
+
+  test('a name never taught stays spending', () => {
+    const b = run(taught(), [cap('n5', NAYAPAY, 'Rs. 1000 sent to Bilal Ahmed Raza.', T + 86_400_000)], T + 86_400_000);
+    expect(made(b)[1]).toMatchObject({ kind: 'expense' });
   });
 });

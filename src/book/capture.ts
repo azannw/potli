@@ -846,25 +846,29 @@ function chargesCat(book: Pick<Book, 'cats'>): string | undefined {
  */
 function findOtherHalf(book: Book, c: Capture, r: Read): { seen: Seen; txn?: Txn } | undefined {
   const refund = isRefund(c.text);
+  const here = resolveAccount(book, r);
   const found = (book.captures ?? [])
     .filter((s) => {
       if (s.pair || s.atm || r.atm || s.amount !== r.amount || !s.kind || s.kind === r.kind) return false;
       if (!s.source || s.source === r.source || Math.abs(s.at - c.at) > PAIR_GAP) return false;
-      const tied =
+      return s.state === 'recorded' || (s.state === 'check' && s.why === 'transfer');
+    })
+    .map((s) => ({ seen: s, txn: s.state === 'recorded' && s.txn ? book.txns.find((t) => t.id === s.txn) : undefined }))
+    .filter(({ seen: s, txn: t }) => {
+      // An entry made from it: still as the phone made it (its dot not opened yet), or already the transfer.
+      if (s.state !== 'check' && !(t && t.auto === s.id && (t.kind === 'transfer' || (!!t.fresh && t.kind === s.kind && t.amount === s.amount)))) {
+        return false;
+      }
+      return (
         r.other === s.source ||
         s.other === r.source ||
         r.via === s.source ||
         s.via === r.source ||
-        (!refund && !isRefund(s.text) && sameName(r.merchant, s.merchant));
-      if (!tied) return false;
-      return s.state === 'recorded' || (s.state === 'check' && s.why === 'transfer');
+        (!refund && !isRefund(s.text) && sameName(r.merchant, s.merchant)) ||
+        // A transfer already made to (or from) the very account this alert is about.
+        (!!here && t?.kind === 'transfer' && (r.kind === 'income' ? t.to : t.account) === here)
+      );
     })
-    .map((s) => ({ seen: s, txn: s.state === 'recorded' && s.txn ? book.txns.find((t) => t.id === s.txn) : undefined }))
-    // An entry made from it: still as the phone made it (its dot not opened yet), or already the transfer.
-    .filter(
-      ({ seen: s, txn: t }) =>
-        s.state === 'check' || (!!t && t.auto === s.id && (t.kind === 'transfer' || (!!t.fresh && t.kind === s.kind && t.amount === s.amount))),
-    )
     .sort(
       (a, b) =>
         Number(b.txn?.kind === 'transfer') - Number(a.txn?.kind === 'transfer') ||
@@ -909,9 +913,17 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
     const pairUp = { id: first.id, patch: { pair: c.id } };
     // Still in the list: that one becomes the entry when you add it.
     if (!made) return { seen: { ...base, ...r, hash, state: 'duplicate' } };
-    if (made.kind === 'transfer') return { seen: { ...keep, state: 'recorded', txn: made.id, pair: first.id }, change: { seen: pairUp } };
-    // It went in as spending or income: it becomes the transfer, from where the money left to where it arrived.
     const here = resolveAccount(book, r);
+    if (made.kind === 'transfer') {
+      // This alert is from where the money really went (or came from): a guess, not yet opened, follows it.
+      const side = r.kind === 'income' ? made.to : made.account;
+      const fixed: Txn | undefined =
+        here && made.fresh && side !== here && here !== (r.kind === 'income' ? made.account : made.to)
+          ? { ...made, ...(r.kind === 'income' ? { to: here } : { account: here }) }
+          : undefined;
+      return { seen: { ...keep, state: 'recorded', txn: made.id, pair: first.id }, change: { seen: pairUp, ...(fixed ? { txn: fixed } : {}) } };
+    }
+    // It went in as spending or income: it becomes the transfer, from where the money left to where it arrived.
     if (here && here !== made.account) {
       const moved: Txn = {
         ...made,
@@ -942,9 +954,13 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
     const move: Txn = { ...common, id: newTxnId, kind: 'transfer', amount: notes, to: cash, note: 'ATM' };
     return { seen: { ...keep, state: 'recorded', why: undefined, txn: move.id }, txn: move, ...(charge ? { fee: charge } : {}) };
   }
+  // A name on the alert that you said is you, another account of yours ("sent to <your name>").
+  const selfKey = !r.other && !r.atm ? merchantKey(r.merchant) : undefined;
+  const self = selfKey ? book.settings.selfNames?.[selfKey] : undefined;
+  const selfTo = self && book.accounts.some((a) => a.id === self && !a.hidden) ? self : undefined;
   // Between your accounts: a transfer by itself, once both accounts are known.
-  if (r.other) {
-    const there = resolveAccount(book, { source: r.other });
+  if (r.other || selfTo) {
+    const there = selfTo ?? resolveAccount(book, { source: r.other });
     if (!account || !there || there === account) return check('transfer');
     const handMoved = book.txns.find(
       (t) => !t.auto && t.kind === 'transfer' && t.amount === r.amount && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,
@@ -1118,6 +1134,9 @@ export function learnFrom(settings: Settings, seen: Seen, t: Txn): Settings {
   // And the other side's: the bank or wallet the money went to or came from.
   const theirs = t.kind === 'transfer' ? (seen.kind === 'income' ? t.account : t.to) : undefined;
   if (seen.other && theirs) out.captureAccounts = { ...out.captureAccounts, [seen.other]: theirs };
+  // "Sent to <a name>" made a transfer by you: that name is you, at that account, from now on.
+  const self = merchantKey(seen.merchant);
+  if (theirs && self && !seen.other && !seen.atm) out.selfNames = { ...settings.selfNames, [self]: theirs };
   const key = merchantKey(seen.merchant);
   if (key && t.cat && t.kind !== 'transfer') out.merchantCats = { ...settings.merchantCats, [key]: t.cat };
   return out;
