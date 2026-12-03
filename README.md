@@ -14,6 +14,15 @@
 
 Download the APK from the [latest release](https://github.com/azannw/potli/releases/latest) and open it on your Android phone. When a new version is out, Potli tells you.
 
+### If Google Play Protect blocks it
+
+Play Protect warns about apps that are not from the Play Store, more so when they read SMS and notifications. Potli is safe and open source: all of its code is in this repo.
+
+1. On the warning, tap **More details**, then **Install anyway**.
+2. If there is no **Install anyway**, open the Play Store. Tap your profile picture, then **Play Protect**, then the settings icon at the top. Turn off **Scan apps with Play Protect**.
+3. Open the APK again and install Potli.
+4. Turn **Scan apps with Play Protect** on again.
+
 ## Main features
 
 - **Adds your payments by itself.** When your bank or wallet sends an alert, as an app notification or an SMS, Potli reads it and adds the payment for you. If the same payment comes twice, Potli adds it only once.
