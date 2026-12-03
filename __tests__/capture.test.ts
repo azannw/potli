@@ -279,3 +279,12 @@ describe('saving', () => {
     expect(cleanSeen([{ id: 'a', at: 1, pkg: 'x', state: 'nonsense' }, { id: '', at: 1, pkg: 'x', state: 'check' }, 'x', null])).toEqual([]);
   });
 });
+
+describe('a transfer the phone recorded', () => {
+  test('keeps its link to the alert and its dot through a save and load', () => {
+    const b = freshBook();
+    const t = { id: 'm1', kind: 'transfer' as const, amount: 3000, date: '2026-12-03', account: 'a-bank', to: 'a-cash', note: '', created: 1, auto: 'c1', fresh: true };
+    const back = cleanBook(JSON.parse(JSON.stringify({ ...b, txns: [t] })));
+    expect(back?.txns[0]).toMatchObject({ kind: 'transfer', auto: 'c1', fresh: true });
+  });
+});

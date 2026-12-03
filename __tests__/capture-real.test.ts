@@ -2,7 +2,7 @@
 // one. Written in each app's and bank's own style, with made-up names, numbers
 // and amounts. "recorded" adds an entry, "check" puts it in the list with the
 // dot, "ignored" lets it go.
-import { decide, type Capture } from '../src/book/capture';
+import { applyCaptures, decide, type Capture } from '../src/book/capture';
 import { freshBook, type Book } from '../src/book/model';
 
 const SMS = 'com.samsung.android.messaging';
@@ -25,7 +25,7 @@ const CASES: Case[] = [
   ['NayaPay card at a shop', NAYAPAY, 'Payment successful', 'Rs. 850 paid at FOODPANDA via NayaPay Card', { state: 'recorded', kind: 'expense', rs: 850, who: 'Foodpanda' }],
   ['NayaPay card online', NAYAPAY, 'Card payment', 'Rs 3,450 spent at DARAZ.PK using your NayaPay Visa card ending 1234', { state: 'recorded', kind: 'expense', rs: 3450, who: 'Daraz.pk' }],
   ['NayaPay request', NAYAPAY, 'Money request', 'Ali Khan requested Rs. 500 from you', { state: 'ignored' }],
-  ['NayaPay top-up from own bank', NAYAPAY, 'Wallet topped up', 'Rs. 5,000 has been added to your NayaPay wallet from Meezan Bank', { state: 'check', kind: 'income', rs: 5000, why: 'transfer' }],
+  ['NayaPay top-up from own bank', NAYAPAY, 'Wallet topped up', 'Rs. 5,000 has been added to your NayaPay wallet from Meezan Bank', { state: 'recorded', kind: 'income', rs: 5000 }],
   ['NayaPay "sent you"', NAYAPAY, 'Money received', 'Ali Khan sent you Rs. 800', { state: 'recorded', kind: 'income', rs: 800, who: 'Ali Khan' }],
   ['NayaPay "you paid"', NAYAPAY, 'Payment', 'You paid Rs. 1,200 to Foodpanda', { state: 'recorded', kind: 'expense', rs: 1200, who: 'Foodpanda' }],
   ['NayaPay cashback', NAYAPAY, 'Cashback', 'You have received Rs. 50 cashback on your card payment', { state: 'recorded', kind: 'income', rs: 50 }],
@@ -49,7 +49,7 @@ const CASES: Case[] = [
   // ---- Banks, by SMS
   ['HBL IBFT in', SMS, 'HBL', 'PKR 15,000.00 has been credited to your A/C **1234 via IBFT from MUHAMMAD AHMED on 02-12-2026. Avl Bal PKR 120,345.00', { state: 'recorded', kind: 'income', rs: 15000, who: 'Muhammad Ahmed' }],
   ['Meezan Raast out', SMS, 'MEEZAN', 'Dear Customer, Rs.25,000.00 has been debited from your A/C ****5678 for Raast transfer to ALI KHAN on 02-DEC-26. Ref# 123456', { state: 'recorded', kind: 'expense', rs: 25000, who: 'Ali Khan' }],
-  ['HBL ATM', SMS, 'HBL', 'Cash withdrawal of Rs.10,000.00 from ATM at Main Market on 02/12/26', { state: 'recorded', kind: 'expense', rs: 10000, who: 'Main Market' }],
+  ['HBL ATM', SMS, 'HBL', 'Cash withdrawal of Rs.10,000.00 from ATM at Main Market on 02/12/26', { state: 'recorded', kind: 'expense', rs: 10000, who: 'ATM' }],
   ['HBL salary', SMS, 'HBL', 'Your A/C ****1234 has been credited with PKR 150,000.00 (Salary Dec 2026).', { state: 'recorded', kind: 'income', rs: 150000 }],
   ['HBL balance', SMS, 'HBL', 'Your available balance is PKR 12,345.00 as of 02-12-2026', { state: 'ignored' }],
   ['Alfalah OTP', SMS, '8287', 'Your OTP for transaction of PKR 4,200 at DARAZ is 123456. Do not share.', { state: 'ignored' }],
@@ -62,7 +62,7 @@ const CASES: Case[] = [
   ['HBL IBFT out with a fee', SMS, 'HBL', 'PKR 2,000 debited for IBFT to ALI KHAN. Charges PKR 15', { state: 'recorded', kind: 'expense', rs: 2000, who: 'Ali Khan' }],
   ['HBL Raast in', SMS, 'HBL', 'Raast: You have received PKR 7,500 from AHMED ALI (IBAN ****4567) in your account ****1234 on 02-Dec-2026', { state: 'recorded', kind: 'income', rs: 7500, who: 'Ahmed Ali' }],
   ['Meezan Raast out', SMS, 'MEEZAN', 'Raast payment of PKR 2,000 to SARA KHAN successful. Ref 123456', { state: 'recorded', kind: 'expense', rs: 2000, who: 'Sara Khan' }],
-  ['HBL to own NayaPay', SMS, 'HBL', 'Rs.3,000 transferred from your A/C ****1234 to your NayaPay wallet 0300****567', { state: 'check', kind: 'expense', rs: 3000, why: 'transfer' }],
+  ['HBL to own NayaPay', SMS, 'HBL', 'Rs.3,000 transferred from your A/C ****1234 to your NayaPay wallet 0300****567', { state: 'recorded', kind: 'expense', rs: 3000 }],
 
   // ---- Google Wallet, after a tap with the phone
   ['Google Wallet tap', GWALLET, 'KFC', 'PKR 1,399 with Meezan Bank', { state: 'recorded', kind: 'expense', rs: 1399, who: 'KFC' }],
@@ -173,5 +173,123 @@ describe('learning from what you entered before', () => {
     const out = decide(b, { id: 'h4', pkg: SMS, title: 'HBL', text: KFC, at: AT }, 'th4', AT);
     expect(out?.seen.state).toBe('check');
     expect(out?.txn).toBeUndefined();
+  });
+});
+
+// Money moved between two accounts of yours: both apps post an alert, and Potli keeps one
+// transfer. Wording copied from Meezan's and NayaPay's real alerts; names and numbers made up.
+describe('between your own accounts', () => {
+  const MEEZAN = 'invo8.meezan.mb';
+  const LOAD_DEBIT = 'PKR 30.00 is debited as NAYAPAY - Load Wallet from your A/C xxx1234 on 03-Dec-2026 at 12:46 TID:123456 UAN 021111331331';
+  const LOADED = 'Rs. 30 loaded through Meezan-1234 linked account. Just like that.';
+  const SENT_TO_ME = "Rs. 30 sent to Sara Iqbal Khan. Your wallet's seen better days.";
+  const RAAST_IN = 'PKR 30.00 received from S.IQBAL AC# xxxPYMT PK00NAYA0000000000 as RAAST payment to your AC# 0000001234 of MAIN BR KHI on 03-Dec-2026 at 12:44 ';
+  const T = new Date(2026, 11, 3, 12, 46).getTime();
+  const cap = (id: string, pkg: string, title: string, text: string, at: number): Capture => ({ id, pkg, title, text, at });
+  let n = 0;
+  const run = (b: Book, list: Capture[]) => applyCaptures(b, list, T + 60_000, () => `x${++n}`).book;
+  const moves = (b: Book) => b.txns.filter((t) => t.auto);
+
+  test('loading the wallet from the bank: one transfer, Meezan to NayaPay, however many alerts', () => {
+    const b = run(book(), [
+      cap('m1', MEEZAN, 'Meezan Bank Alert', LOAD_DEBIT, T),
+      cap('s1', SMS, '8079', LOAD_DEBIT, T + 1_000),
+      cap('n1', NAYAPAY, 'Money, meet wallet', LOADED, T + 3_000),
+    ]);
+    expect(moves(b)).toHaveLength(1);
+    expect(moves(b)[0]).toMatchObject({ kind: 'transfer', amount: 3000, account: 'a-mzn', to: 'a-nay', note: '', fresh: true });
+    expect(b.captures?.filter((s) => s.state === 'check')).toEqual([]);
+  });
+
+  test('the same load with the wallet first', () => {
+    const b = run(book(), [cap('n1', NAYAPAY, 'Money, meet wallet', LOADED, T), cap('m1', MEEZAN, 'Meezan Bank Alert', LOAD_DEBIT, T + 2_000)]);
+    expect(moves(b)).toHaveLength(1);
+    expect(moves(b)[0]).toMatchObject({ kind: 'transfer', account: 'a-mzn', to: 'a-nay' });
+  });
+
+  test('sending to yourself by Raast: the spending already in becomes the transfer, NayaPay to Meezan', () => {
+    const first = run(book(), [cap('n2', NAYAPAY, 'Off it goes', SENT_TO_ME, T)]);
+    expect(moves(first)[0]).toMatchObject({ kind: 'expense', account: 'a-nay' });
+    const b = run(first, [cap('m2', MEEZAN, 'Meezan Bank Alert', RAAST_IN, T + 500)]);
+    expect(moves(b)).toHaveLength(1);
+    expect(moves(b)[0]).toMatchObject({ kind: 'transfer', amount: 3000, account: 'a-nay', to: 'a-mzn', note: '' });
+    expect(moves(b)[0].cat).toBeUndefined();
+  });
+
+  test('and the other way round, the bank first', () => {
+    const b = run(book(), [cap('m2', MEEZAN, 'Meezan Bank Alert', RAAST_IN, T), cap('n2', NAYAPAY, 'Off it goes', SENT_TO_ME, T + 500)]);
+    expect(moves(b)).toHaveLength(1);
+    expect(moves(b)[0]).toMatchObject({ kind: 'transfer', account: 'a-nay', to: 'a-mzn' });
+  });
+
+  test('a friend paying you from NayaPay is still money in', () => {
+    const b = run(book(), [cap('m3', MEEZAN, 'Meezan Bank Alert', RAAST_IN, T)]);
+    expect(moves(b)[0]).toMatchObject({ kind: 'income', account: 'a-mzn' });
+  });
+
+  test('two people, the same amount, a minute apart: two entries, not a transfer', () => {
+    const b = run(book(), [
+      cap('n4', NAYAPAY, 'Money sent', 'You sent Rs. 500 to Ali Raza', T),
+      cap('m4', MEEZAN, 'Meezan Bank Alert', 'PKR 500.00 received from HAMID SAEED as RAAST payment to your AC# 0000001234 on 03-Dec-2026 at 12:47', T + 60_000),
+    ]);
+    expect(moves(b).map((t) => t.kind).sort()).toEqual(['expense', 'income']);
+  });
+
+  test('an entry you already opened is left as you saw it', () => {
+    const first = run(book(), [cap('n5', NAYAPAY, 'Off it goes', SENT_TO_ME, T)]);
+    const seen = { ...first, txns: first.txns.map((t) => ({ ...t, fresh: undefined })) };
+    const b = run(seen, [cap('m5', MEEZAN, 'Meezan Bank Alert', RAAST_IN, T + 500)]);
+    expect(moves(b).map((t) => t.kind).sort()).toEqual(['expense', 'income']);
+  });
+
+  test('a mobile load is spending, not a wallet transfer', () => {
+    const b = run(book(), [cap('j1', JAZZCASH, 'JazzCash', 'Mobile load of Rs. 500 to 03001234567 successful', T)]);
+    expect(moves(b)[0]).toMatchObject({ kind: 'expense' });
+  });
+});
+
+// Cash from a machine is your money moving to Cash; only another bank's fee is spent.
+describe('cash from an ATM', () => {
+  const MEEZAN = 'invo8.meezan.mb';
+  const T = new Date(2026, 11, 3, 18, 10).getTime();
+  const atm = (rs: string, what = 'ATM Cash Withdrawal') => `PKR ${rs} is debited as ${what} from your A/C xxx1234 on 03-Dec-2026 at 18:10 TID:123456`;
+  const cap = (id: string, text: string, pkg = MEEZAN, title = 'Meezan Bank Alert'): Capture => ({ id, pkg, title, text, at: T });
+  let n = 0;
+  const run = (b: Book, list: Capture[]) => applyCaptures(b, list, T + 60_000, () => `a${++n}`).book;
+  const made = (b: Book) => b.txns.filter((t) => t.auto);
+  const cat = (b: Book, id?: string) => b.cats.find((c) => c.id === id)?.name;
+
+  test("another bank's machine: Rs 1,000 to Cash and Rs 34.94 bank charges", () => {
+    const b = run(book(), [cap('w1', atm('1,034.94')), cap('w1s', atm('1,034.94'), SMS, '8079')]);
+    const [move, fee] = made(b);
+    expect(made(b)).toHaveLength(2);
+    expect(move).toMatchObject({ kind: 'transfer', amount: 100000, account: 'a-mzn', to: 'a-cash', note: 'ATM', fresh: true });
+    expect(fee).toMatchObject({ kind: 'expense', amount: 3494, account: 'a-mzn', note: 'Bank charges', fresh: true });
+    expect(cat(b, fee.cat)).toBe('Other');
+  });
+
+  test("your own bank's machine: all of it to Cash", () => {
+    const b = run(book(), [cap('w2', atm('5,000.00'))]);
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'transfer', amount: 500000, to: 'a-cash' });
+  });
+
+  test('a category for charges is used when you have one', () => {
+    const base = book();
+    const b = run({ ...base, cats: [...base.cats, { id: 'bc', name: 'Bank charges', kind: 'expense' }] }, [cap('w3', atm('2,034.94'))]);
+    expect(made(b)[1]).toMatchObject({ amount: 3494, cat: 'bc' });
+  });
+
+  test('the fee on its own alert is all bank charges', () => {
+    const b = run(book(), [cap('w4', atm('34.94', 'ATM Withdrawal Charges'))]);
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 3494, note: 'Bank charges' });
+  });
+
+  test('with no Cash account it stays spending', () => {
+    const base = book();
+    const b = run({ ...base, accounts: base.accounts.filter((a) => a.id !== 'a-cash') }, [cap('w5', atm('1,034.94'))]);
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 103494 });
   });
 });

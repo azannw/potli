@@ -110,7 +110,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   // The notification behind this entry or this draft, shown under the note.
   const origin = fromCap ?? (existing?.auto ? book.captures?.find((s) => s.id === existing.auto) : undefined);
   // Money between two accounts of yours ("Between your accounts?"): it opens as a transfer.
-  const capMove = fromCap?.why === 'transfer';
+  const capMove = fromCap?.why === 'transfer' || !!fromCap?.other;
   const startKind: Kind = existing?.kind ?? saved?.t.kind ?? (capMove ? 'transfer' : fromCap?.kind) ?? params.kind ?? 'expense';
   const start = defaultsFor(startKind);
   const guessed = fromCap && startKind !== 'transfer' ? guessCat(book, { ...fromCap, kind: startKind }) : undefined;
@@ -150,6 +150,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [desc, setDesc] = useState(existing?.desc ?? '');
   const [photo, setPhoto] = useState<string | undefined>(existing?.photo);
   const [photoBig, setPhotoBig] = useState(false);
+  // What the form opened with: empty, or an alert's (or a saved entry's) amount and name.
+  const opened = useRef({ expr, note, desc, photo, kind, account, to, cat, date }).current;
   const savedRef = useRef(false);
   const photoRef = useRef(photo);
   photoRef.current = photo;
@@ -407,8 +409,21 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     if (p.start !== cur.start) toast(`Saved in ${p.label}${p.year !== cur.year ? ` ${p.year}` : ''}`);
   };
 
-  // Leaving a typed, unsaved entry asks first (Cancel and Android Back).
-  dirtyRef.current = !editing && (expr !== '' || note.trim() !== '' || desc.trim() !== '' || !!photo);
+  // Leaving a typed, unsaved entry asks first (Cancel and Android Back). One that came in
+  // filled, from an alert or a saved entry, asks only once something in it was changed:
+  // opened just to look at, it goes back quietly and stays where it was.
+  const hasInput = expr !== '' || note.trim() !== '' || desc.trim() !== '' || !!photo;
+  const changed =
+    expr !== opened.expr ||
+    note.trim() !== opened.note.trim() ||
+    desc.trim() !== opened.desc.trim() ||
+    photo !== opened.photo ||
+    kind !== opened.kind ||
+    account !== opened.account ||
+    to !== opened.to ||
+    cat !== opened.cat ||
+    date !== opened.date;
+  dirtyRef.current = !editing && hasInput && changed;
   const cancel = () => navigation.goBack();
 
   const saveAndNext = () => {

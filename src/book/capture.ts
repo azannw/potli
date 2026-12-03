@@ -62,6 +62,14 @@ export interface Read {
   ignore?: string;
   /** Another bank or wallet of yours on the other side ("to your NayaPay wallet"): a transfer, not spending or income. */
   other?: string;
+  /**
+   * A bank or wallet only hinted at on the other side (its IBAN, its name somewhere in
+   * the text). Not enough alone, since a friend can pay from NayaPay too, but it ties
+   * two alerts of the same move together ([findOtherHalf]).
+   */
+  via?: string;
+  /** Cash from a machine: a transfer to your Cash, with what is over the notes as the bank's fee. */
+  atm?: boolean;
 }
 
 export type SeenState = 'recorded' | 'check' | 'added' | 'dismissed' | 'duplicate' | 'ignored';
@@ -80,6 +88,8 @@ export interface Seen extends Read {
   txn?: string;
   /** Where the phone was when it arrived. */
   place?: Place;
+  /** A move between your accounts: the other bank's alert for the same money. */
+  pair?: string;
 }
 
 export const KEEP_DAYS = 60;
@@ -95,34 +105,36 @@ export interface Source {
   senders: string[];
   /** Whole words that name it in a message or in an account name. */
   words: string[];
+  /** The 4 letters for it in an IBAN (PK36 MEZN ...). */
+  iban?: string;
 }
 
 export const SOURCES: Source[] = [
-  { id: 'hbl', name: 'HBL', pkgs: ['com.hbl.android.hblmobilebanking'], senders: ['HBL', 'HBLE', '4250', '42501', '14250'], words: ['hbl', 'habib bank'] },
+  { id: 'hbl', name: 'HBL', pkgs: ['com.hbl.android.hblmobilebanking'], senders: ['HBL', 'HBLE', '4250', '42501', '14250'], words: ['hbl', 'habib bank'], iban: 'HABB' },
   {
     id: 'alfalah',
     name: 'Bank Alfalah',
     pkgs: ['com.base.bankalfalah'],
     senders: ['8287', 'ALFB', 'ALF', 'ALFAHAB', 'ALFALAH', 'BANK ALFALAH', '021111225111'],
-    words: ['alfalah', 'baf', 'bafl'],
+    words: ['alfalah', 'baf', 'bafl'], iban: 'ALFH',
   },
-  { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK', '8079'], words: ['meezan'] },
-  { id: 'ubl', name: 'UBL', pkgs: ['app.com.brd'], senders: ['UBL'], words: ['ubl'] },
-  { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB'], words: ['mcb'] },
+  { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK', '8079'], words: ['meezan'], iban: 'MEZN' },
+  { id: 'ubl', name: 'UBL', pkgs: ['app.com.brd'], senders: ['UBL'], words: ['ubl'], iban: 'UNIL' },
+  { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB'], words: ['mcb'], iban: 'MUCB' },
   {
     id: 'allied',
     name: 'Allied Bank',
     pkgs: ['com.ofss.digx.mobile.android.allied', 'com.finja.abl.wallet'],
     senders: ['ABL', 'ALLIED', 'ALLIED BANK', '9080'],
-    words: ['allied', 'abl'],
+    words: ['allied', 'abl'], iban: 'ABPA',
   },
-  { id: 'faysal', name: 'Faysal Bank', pkgs: ['com.avanza.ambitwizfbl'], senders: ['FAYSAL', 'FAYSAL BANK', 'FBL'], words: ['faysal'] },
-  { id: 'bankislami', name: 'BankIslami', pkgs: ['com.wallet.bankislami'], senders: ['BANKISLAMI', 'BIPL'], words: ['bankislami', 'bank islami'] },
-  { id: 'js', name: 'JS Bank', pkgs: ['com.JSBL.bank', 'com.wallet.zindigi'], senders: ['JSBL', 'JS BANK', 'JSBANK', '8583', 'ZINDIGI'], words: ['js bank', 'jsbl', 'zindigi'] },
-  { id: 'easypaisa', name: 'Easypaisa', pkgs: ['pk.com.telenor.phoenix'], senders: ['EASYPAISA', 'EP', 'EPSA', '3737'], words: ['easypaisa', 'easy paisa'] },
-  { id: 'jazzcash', name: 'JazzCash', pkgs: ['com.techlogix.mobilinkcustomer'], senders: ['JAZZCASH'], words: ['jazzcash', 'jazz cash'] },
-  { id: 'sadapay', name: 'SadaPay', pkgs: ['com.sadapay.app'], senders: ['SADAPAY'], words: ['sadapay', 'sada pay'] },
-  { id: 'nayapay', name: 'NayaPay', pkgs: ['com.nayapay.app'], senders: ['NAYAPAY', 'NYP'], words: ['nayapay', 'naya pay'] },
+  { id: 'faysal', name: 'Faysal Bank', pkgs: ['com.avanza.ambitwizfbl'], senders: ['FAYSAL', 'FAYSAL BANK', 'FBL'], words: ['faysal'], iban: 'FAYS' },
+  { id: 'bankislami', name: 'BankIslami', pkgs: ['com.wallet.bankislami'], senders: ['BANKISLAMI', 'BIPL'], words: ['bankislami', 'bank islami'], iban: 'BKIP' },
+  { id: 'js', name: 'JS Bank', pkgs: ['com.JSBL.bank', 'com.wallet.zindigi'], senders: ['JSBL', 'JS BANK', 'JSBANK', '8583', 'ZINDIGI'], words: ['js bank', 'jsbl', 'zindigi'], iban: 'JSBL' },
+  { id: 'easypaisa', name: 'Easypaisa', pkgs: ['pk.com.telenor.phoenix'], senders: ['EASYPAISA', 'EP', 'EPSA', '3737'], words: ['easypaisa', 'easy paisa'], iban: 'TMFB' },
+  { id: 'jazzcash', name: 'JazzCash', pkgs: ['com.techlogix.mobilinkcustomer'], senders: ['JAZZCASH'], words: ['jazzcash', 'jazz cash'], iban: 'JCMA' },
+  { id: 'sadapay', name: 'SadaPay', pkgs: ['com.sadapay.app'], senders: ['SADAPAY'], words: ['sadapay', 'sada pay'], iban: 'SADA' },
+  { id: 'nayapay', name: 'NayaPay', pkgs: ['com.nayapay.app'], senders: ['NAYAPAY', 'NYP'], words: ['nayapay', 'naya pay'], iban: 'NAYA' },
 ];
 
 /**
@@ -350,6 +362,11 @@ const IN = [
   'added to your',
   'loaded to your',
   'loaded into your',
+  // A wallet loaded from your bank: "Rs. 30 loaded through Meezan-1234 linked account".
+  'loaded through',
+  'loaded from',
+  'loaded via',
+  'loaded using',
   // A wallet topped up is money into it ("topped up" alone is a mobile load, money out).
   'wallet topped up',
   'wallet has been topped up',
@@ -394,7 +411,7 @@ function direction(lower: string): 'expense' | 'income' | undefined {
 
 // Where a name ends: a word that starts the next part of the message, a long
 // number, punctuation (a dot only before a space: "DARAZ.PK" is one name), or the end.
-const END = String.raw`(?=\s+(?:(?:raast|iban|consumer|from|in|on|via|ref|tx|trx|txn|tid|with|account|a\/c|at|using|card|ending|for|is|was|has|successful|successfully|avl|available)\b|\d{5,})|\s*[,;:!(]|\.(?:\s|$)|\s*$)`;
+const END = String.raw`(?=\s+(?:(?:raast|iban|consumer|from|in|on|via|ref|tx|trx|txn|tid|with|account|a\/c|at|using|card|ending|for|is|was|has|successful|successfully|avl|available)\b|ac(?=\s*#)|\d{5,})|\s*[,;:!(]|\.(?:\s|$)|\s*$)`;
 const NAME = String.raw`(?!(?:your|you|the|our|any)\b)([A-Za-z][A-Za-z0-9 &/.'*-]{1,40}?)`;
 const AMT = String.raw`(?:(?:rs\.?|pkr)\s*[\d,]+(?:\.\d{1,2})?)`;
 
@@ -569,20 +586,34 @@ export function readCapture(c: Capture): Read {
     if (title) out.merchant = title;
     if (src) out.sure = true;
   }
-  // Money between your own accounts: "to your NayaPay wallet", "from your HBL account", or a
-  // wallet loaded "from Meezan Bank" (the other side is a bank, not a person or a shop).
-  // It is a transfer, not spending or income, so a person picks.
+  // Money between your own accounts: "to your NayaPay wallet", "from your HBL account", a
+  // wallet loaded "from Meezan Bank" or "through Meezan-1234 linked account", and the bank's
+  // own side of it, "debited as NAYAPAY - Load Wallet". The other side is a bank, not a
+  // person or a shop: it is a transfer, not spending or income.
+  if (out.kind === 'expense' && hasWord(lower, 'atm') && /\bwithdr|\bcash\s*(?:out|w\/?d)\b|\bcwd\b/.test(lower)) out.atm = true;
   const who = (out.merchant ?? '').toLowerCase();
-  const other = SOURCES.find(
-    (s) =>
-      s.id !== src?.id &&
-      s.words.some(
-        (w) =>
-          new RegExp(`\\b(?:to|from|into)\\s+your\\s+(?:own\\s+)?${escape(w)}\\b`).test(lower) ||
-          (who !== '' && !/\batm\b/.test(who) && hasWord(who, w)),
-      ),
+  const others = SOURCES.filter((s) => s.id !== src?.id);
+  const other = others.find((s) =>
+    s.words.some((w) => {
+      const W = escape(w);
+      return (
+        new RegExp(`\\b(?:to|from|into)\\s+your\\s+(?:own\\s+)?${W}\\b`).test(lower) ||
+        new RegExp(`\\b(?:loaded|added|topped up)\\s+(?:\\S+\\s+){0,4}?(?:through|from|via|using)\\s+(?:your\\s+)?${W}\\b`).test(lower) ||
+        new RegExp(`\\b${W}[\\s*x\\d-]*\\blinked\\s+(?:a\\/?c|acc(?:oun)?t|bank)\\b`).test(lower) ||
+        (new RegExp(`\\b${W}\\s*[-:\\u2013]?\\s*(?:wallet\\s+)?(?:load|top[- ]?up)(?:\\s+wallet)?\\b`).test(lower) && !hasWord(lower, 'mobile load')) ||
+        (who !== '' && !/\batm\b/.test(who) && hasWord(who, w))
+      );
+    }),
   );
-  if (other) out.other = other.id;
+  if (other && !out.atm) out.other = other.id;
+  else if (!out.atm) {
+    // Only a hint: the other side's IBAN, or another bank named anywhere.
+    const iban = all(/\bPK\d{2}\s?([A-Z]{4})/gi, text)
+      .map((m) => others.find((s) => s.iban === m[1].toUpperCase()))
+      .find(Boolean);
+    const via = iban ?? others.find((s) => s.words.some((w) => hasWord(lower, w)));
+    if (via) out.via = via.id;
+  }
   out.last4 = findLast4(text);
   out.ref = findRef(text);
 
@@ -744,9 +775,103 @@ export interface Outcome {
   seen: Seen;
   /** An entry to add (with its id already set: seen.txn). */
   txn?: Txn;
+  /**
+   * The other bank's alert for the same move came first: it learns its pair, and its
+   * entry, if it went in as spending or income, becomes the transfer.
+   */
+  change?: { seen: { id: string; patch: Partial<Seen> }; txn?: Txn };
+  /** Cash from a machine: the bank's fee, a second entry from the same alert. */
+  fee?: Txn;
 }
 
 const sameDayish = (a: string, b: string) => Math.abs(dayNo(a) - dayNo(b)) <= 1;
+
+// Both banks post within seconds of a move between your accounts; minutes at most.
+const PAIR_GAP = 15 * MIN;
+
+// Names too common to say two alerts are about the same person.
+const COMMON_NAMES = new Set([
+  'muhammad', 'mohammad', 'muhammed', 'mohammed', 'syed', 'sayed', 'khan', 'ali', 'ahmad', 'ahmed', 'malik', 'sheikh', 'shaikh',
+  'mian', 'raja', 'chaudhry', 'chaudhary', 'rana', 'butt', 'abdul', 'bibi', 'begum', 'hussain', 'husain', 'shah', 'mirza', 'qureshi',
+  'awan', 'bhatti', 'mrs', 'miss',
+]);
+const nameWords = (n?: string) =>
+  (n ?? '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3 && !COMMON_NAMES.has(w));
+
+/** "Sara Iqbal Khan" and "S.IQBAL": the same person, you, on both sides. */
+function sameName(a?: string, b?: string): boolean {
+  const x = nameWords(a);
+  return x.length > 0 && nameWords(b).some((w) => x.includes(w));
+}
+
+const isRefund = (text?: string) => /\brefund/i.test(text ?? '');
+
+// Cash machines here give notes in 500s. What a withdrawal took over that, up to this
+// much, is the bank's fee for using another bank's machine (about Rs 35).
+const NOTES = 50_000;
+const FEE_MAX = 20_000;
+
+/** Rs 1,034.94 taken: Rs 1,000 in notes and Rs 34.94 fee. A fee alert on its own is all fee. */
+export function atmSplit(amount: number): { cash: number; fee: number } {
+  const cash = Math.floor(amount / NOTES) * NOTES;
+  if (cash === 0) return { cash: 0, fee: amount };
+  return amount - cash <= FEE_MAX ? { cash, fee: amount - cash } : { cash: amount, fee: 0 };
+}
+
+/** The account called Cash: where money from a cash machine goes. */
+export function cashAccount(book: Pick<Book, 'accounts'>): string | undefined {
+  const live = book.accounts.filter((a) => !a.hidden);
+  return (live.find((a) => a.name.trim().toLowerCase() === 'cash') ?? live.find((a) => a.group === 'cash' && hasWord(a.name.toLowerCase(), 'cash')))?.id;
+}
+
+/** Where a bank's fee goes: a category for charges or fees if you have one, else Other. */
+function chargesCat(book: Pick<Book, 'cats'>): string | undefined {
+  const cats = book.cats.filter((c) => c.kind === 'expense' && !c.hidden);
+  return (
+    cats.find((c) => /charge|fee/i.test(c.name)) ??
+    cats.find((c) => /\bbank\b/i.test(c.name)) ??
+    cats.find((c) => c.name.toLowerCase() === 'other')
+  )?.id;
+}
+
+/**
+ * Money moved between two accounts of yours is posted twice: the bank it left and the
+ * one it reached each send an alert. This finds the first one for the second: another
+ * of your banks or wallets, the same amount the other way, minutes apart, and something
+ * that ties them: one names the other's bank (or its IBAN), or both name the same
+ * person, which is you. The nearest in time wins, and a transfer already made first.
+ */
+function findOtherHalf(book: Book, c: Capture, r: Read): { seen: Seen; txn?: Txn } | undefined {
+  const refund = isRefund(c.text);
+  const found = (book.captures ?? [])
+    .filter((s) => {
+      if (s.pair || s.atm || r.atm || s.amount !== r.amount || !s.kind || s.kind === r.kind) return false;
+      if (!s.source || s.source === r.source || Math.abs(s.at - c.at) > PAIR_GAP) return false;
+      const tied =
+        r.other === s.source ||
+        s.other === r.source ||
+        r.via === s.source ||
+        s.via === r.source ||
+        (!refund && !isRefund(s.text) && sameName(r.merchant, s.merchant));
+      if (!tied) return false;
+      return s.state === 'recorded' || (s.state === 'check' && s.why === 'transfer');
+    })
+    .map((s) => ({ seen: s, txn: s.state === 'recorded' && s.txn ? book.txns.find((t) => t.id === s.txn) : undefined }))
+    // An entry made from it: still as the phone made it (its dot not opened yet), or already the transfer.
+    .filter(
+      ({ seen: s, txn: t }) =>
+        s.state === 'check' || (!!t && t.auto === s.id && (t.kind === 'transfer' || (!!t.fresh && t.kind === s.kind && t.amount === s.amount))),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.txn?.kind === 'transfer') - Number(a.txn?.kind === 'transfer') ||
+        Math.abs(a.seen.at - c.at) - Math.abs(b.seen.at - c.at),
+    );
+  return found[0];
+}
 
 /**
  * What to do with one notification, given everything already in the book.
@@ -771,17 +896,80 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   const check = (why: Why): Outcome => ({ seen: { ...keep, state: 'check', why } });
   // No direction: worth a look from a bank, noise from anyone else.
   if (!r.kind) return r.source ? check('unsure') : { seen: { ...base, state: 'ignored' } };
-  if (r.other) return check('transfer');
   if (r.currency !== 'PKR') return check('currency');
   if (r.reversal) return check('reversal');
   if (r.soft) return check('unsure');
   // A bank named only in the text, or no bank at all: could be a scam or a shop's receipt.
-  if (!r.source || !r.sure) return check('source');
+  if (!r.source || !r.sure) return check(r.other ? 'transfer' : 'source');
+
+  // The other side of a move between your accounts that is already in: one entry, not two.
+  const half = findOtherHalf(book, c, r);
+  if (half) {
+    const { seen: first, txn: made } = half;
+    const pairUp = { id: first.id, patch: { pair: c.id } };
+    // Still in the list: that one becomes the entry when you add it.
+    if (!made) return { seen: { ...base, ...r, hash, state: 'duplicate' } };
+    if (made.kind === 'transfer') return { seen: { ...keep, state: 'recorded', txn: made.id, pair: first.id }, change: { seen: pairUp } };
+    // It went in as spending or income: it becomes the transfer, from where the money left to where it arrived.
+    const here = resolveAccount(book, r);
+    if (here && here !== made.account) {
+      const moved: Txn = {
+        ...made,
+        kind: 'transfer',
+        account: r.kind === 'expense' ? here : made.account,
+        to: r.kind === 'expense' ? made.account : here,
+        note: '',
+      };
+      delete moved.cat;
+      delete moved.savings;
+      return { seen: { ...keep, state: 'recorded', txn: made.id, pair: first.id }, change: { seen: pairUp, txn: moved } };
+    }
+  }
+
+  const account = resolveAccount(book, r);
+  // Cash from a machine: it moved to your Cash, and only the fee was spent.
+  const cash = r.atm && account ? cashAccount(book) : undefined;
+  if (r.atm && account && cash && cash !== account && !book.settings.captureManual) {
+    const { cash: notes, fee } = atmSplit(r.amount);
+    const handMoved = book.txns.find(
+      (t) => !t.auto && t.amount === (notes || fee) && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,
+    );
+    if (handMoved) return check('maybeAdded');
+    const common = { date: r.date!, account, created: now, auto: c.id, fresh: true as const, ...(place ? { place } : {}) };
+    const charge: Txn | undefined = fee ? { ...common, id: notes ? `${newTxnId}f` : newTxnId, kind: 'expense', amount: fee, cat: chargesCat(book), note: 'Bank charges' } : undefined;
+    if (charge && !charge.cat) delete charge.cat;
+    if (!notes) return { seen: { ...keep, state: 'recorded', why: undefined, txn: charge!.id }, txn: charge };
+    const move: Txn = { ...common, id: newTxnId, kind: 'transfer', amount: notes, to: cash, note: 'ATM' };
+    return { seen: { ...keep, state: 'recorded', why: undefined, txn: move.id }, txn: move, ...(charge ? { fee: charge } : {}) };
+  }
+  // Between your accounts: a transfer by itself, once both accounts are known.
+  if (r.other) {
+    const there = resolveAccount(book, { source: r.other });
+    if (!account || !there || there === account) return check('transfer');
+    const handMoved = book.txns.find(
+      (t) => !t.auto && t.kind === 'transfer' && t.amount === r.amount && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,
+    );
+    if (handMoved) return check('maybeAdded');
+    if (book.settings.captureManual) return check('transfer');
+    const move: Txn = {
+      id: newTxnId,
+      kind: 'transfer',
+      amount: r.amount,
+      date: r.date!,
+      account: r.kind === 'expense' ? account : there,
+      to: r.kind === 'expense' ? there : account,
+      note: '',
+      created: now,
+      auto: c.id,
+      fresh: true,
+      ...(place ? { place } : {}),
+    };
+    return { seen: { ...keep, state: 'recorded', why: undefined, txn: move.id }, txn: move };
+  }
   const handMade = book.txns.find(
     (t) => !t.auto && t.kind === r.kind && t.amount === r.amount && sameDayish(t.date, r.date!) && Math.abs(t.created - now) < 3 * 86400000,
   );
   if (handMade) return check('maybeAdded');
-  const account = resolveAccount(book, r);
   if (!account) return check('account');
   // "Add them by themselves" is off: even a sure one waits in the list, ready to add with a tap.
   if (book.settings.captureManual) return { seen: { ...keep, state: 'check' } };
@@ -844,6 +1032,9 @@ export function cleanSeen(raw: unknown): Seen[] {
     if (typeof x.currency === 'string') row.currency = x.currency.slice(0, 4);
     if (okId(x.source)) row.source = x.source;
     if (okId(x.other)) row.other = x.other;
+    if (okId(x.via)) row.via = x.via;
+    if (okId(x.pair)) row.pair = x.pair;
+    if (x.atm === true) row.atm = true;
     if (x.sure === true) row.sure = true;
     if (typeof x.merchant === 'string') row.merchant = s(x.merchant, 40);
     if (typeof x.last4 === 'string' && /^\d{4}$/.test(x.last4)) row.last4 = x.last4;
@@ -904,7 +1095,14 @@ export function applyCaptures(book: Book, list: Capture[], now: number, newId: (
     const out = decide(next, c, newId(), now);
     // Only what you may look at again is kept: an ignored or doubled notification leaves nothing.
     if (!out || out.seen.state === 'ignored' || out.seen.state === 'duplicate') continue;
-    next = { ...next, captures: [...(next.captures ?? []), out.seen], txns: out.txn ? [...next.txns, out.txn] : next.txns };
+    let captures = [...(next.captures ?? []), out.seen];
+    let txns = out.txn ? [...next.txns, out.txn, ...(out.fee ? [out.fee] : [])] : next.txns;
+    if (out.change) {
+      const { seen, txn } = out.change;
+      captures = captures.map((x) => (x.id === seen.id ? { ...x, ...seen.patch } : x));
+      if (txn) txns = txns.map((t) => (t.id === txn.id ? txn : t));
+    }
+    next = { ...next, captures, txns };
     if (out.txn) recorded++;
   }
   if (next !== book) next = { ...next, captures: trimSeen(next.captures ?? [], now) };
@@ -917,6 +1115,9 @@ export function learnFrom(settings: Settings, seen: Seen, t: Txn): Settings {
   // From a transfer, this alert's own side: the To account when the money came in.
   const mine = t.kind === 'transfer' && seen.kind === 'income' ? t.to : t.account;
   if (seen.source && mine) out.captureAccounts = { ...settings.captureAccounts, [seen.source]: mine };
+  // And the other side's: the bank or wallet the money went to or came from.
+  const theirs = t.kind === 'transfer' ? (seen.kind === 'income' ? t.account : t.to) : undefined;
+  if (seen.other && theirs) out.captureAccounts = { ...out.captureAccounts, [seen.other]: theirs };
   const key = merchantKey(seen.merchant);
   if (key && t.cat && t.kind !== 'transfer') out.merchantCats = { ...settings.merchantCats, [key]: t.cat };
   return out;

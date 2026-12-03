@@ -161,7 +161,7 @@ function cleanTxn(t: any, accounts: Set<string>): Txn | null {
   if (t.adjust === true) out.adjust = true;
   if (t.kind === 'expense' && t.savings === true && t.adjust !== true) out.savings = true;
   if (isId(t.repeat)) out.repeat = t.repeat;
-  if (t.kind !== 'transfer' && isId(t.auto)) out.auto = t.auto;
+  if (isId(t.auto)) out.auto = t.auto;
   if (out.auto && t.fresh === true) out.fresh = true;
   const place = cleanPlace(t.place);
   if (place) out.place = place;
