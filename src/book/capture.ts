@@ -321,6 +321,11 @@ const OUT = [
   'debited',
   'has been charged',
   'charged for',
+  // A card at a shop: "PKR 1,125.00 charged at KFC for card used, from A/C ...".
+  'charged at',
+  'charged to your',
+  'charged from your',
+  'charged on your',
   'used for',
   'paid to',
   'paid for',
@@ -661,9 +666,15 @@ export function findTwin(seen: Seen[], c: Capture, r: Read, hash: string): Seen 
     return undefined;
   };
   return seen.find((s) => {
-    if (!LIVE.includes(s.state) || s.amount !== r.amount || s.kind !== r.kind) return false;
+    if (!LIVE.includes(s.state) || s.amount !== r.amount) return false;
     const gap = Math.abs(s.at - c.at);
     if (gap > LAG) return false;
+    // One of the two could not tell money in from out (a card text worded in a way Potli
+    // does not know): the same bank and amount minutes apart is still the one payment.
+    if (s.kind !== r.kind) {
+      if (s.kind && r.kind) return false;
+      if (!s.source || s.source !== r.source || gap > PAIR_GAP) return false;
+    }
     if (s.hash === hash) return true;
     if (s.source && r.source && s.source !== r.source) return false;
     if (s.last4 && r.last4 && s.last4 !== r.last4) return false;
@@ -909,8 +920,10 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   // know teaches it, so next time the text, often the first to come, is enough.
   const learn = senderToLearn(twin, c, r);
   const also = learn ? { learn } : {};
-  // That first one is a text from an unknown sender, waiting in the list: the bank's own alert is sure, so it goes in instead.
-  if (twin.state === 'check' && twin.why === 'source' && r.sure && r.source) {
+  // That first one is waiting in the list, a text from an unknown sender or one that did
+  // not say in or out: this alert is sure, so it goes in instead and that one leaves.
+  const unclear = twin.why === 'source' || (twin.why === 'unsure' && !twin.kind);
+  if (twin.state === 'check' && unclear && r.sure && r.source && r.kind) {
     const out = decideNew(book, c, r, hash, newTxnId, now);
     if (out.seen.state === 'recorded' && out.txn && !out.change) {
       return { ...out, change: { seen: { id: twin.id, patch: { state: 'added', txn: out.txn.id } } }, ...also };

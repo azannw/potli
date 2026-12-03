@@ -440,3 +440,54 @@ describe('money to someone else\'s wallet', () => {
     expect(out?.seen.sure).toBe(false);
   });
 });
+
+// A card at a shop, seen by Google Wallet and by the bank's text a few seconds apart.
+describe('one card payment, two alerts', () => {
+  const T = new Date(2026, 11, 3, 16, 44).getTime();
+  const MEEZAN = '8079';
+  const TEXT = 'PKR 1,125.00 charged at KFC KARACHI for card used, from A/C xxx1234 (MAIN BR KHI) on 03-Dec-2026 at 16:44 TID:123456';
+  // Worded in a way Potli cannot tell in from out.
+  const VAGUE = 'PKR 1,125.00 card transaction at KFC KARACHI, A/C xxx1234 on 03-Dec-2026';
+  const cap = (id: string, pkg: string, title: string, text: string, at: number): Capture => ({ id, pkg, title, text, at });
+  const tap = (id: string, at: number) => cap(id, GWALLET, 'KFC', 'PKR 1,125 with Meezan Bank', at);
+  let n = 0;
+  const run = (list: Capture[]) => applyCaptures(book(), list, T + 120_000, () => `k${++n}`).book;
+  const made = (b: Book) => b.txns.filter((t) => t.auto);
+  const waiting = (b: Book) => (b.captures ?? []).filter((s) => s.state === 'check');
+
+  test('"charged at" is money out', () => {
+    const out = decide(book(), cap('c0', SMS, MEEZAN, TEXT, T), 'tc0', T);
+    expect(out?.seen).toMatchObject({ state: 'recorded', kind: 'expense', amount: 112500, source: 'meezan' });
+  });
+
+  test('Wallet first, then the text: one entry, nothing to check', () => {
+    const b = run([tap('w1', T), cap('s1', SMS, MEEZAN, TEXT, T + 4_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(waiting(b)).toEqual([]);
+  });
+
+  test('the text first, then Wallet: one entry', () => {
+    const b = run([cap('s2', SMS, MEEZAN, TEXT, T), tap('w2', T + 4_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(waiting(b)).toEqual([]);
+  });
+
+  test('Wallet first, then a text that does not say in or out: one entry, nothing to check', () => {
+    const b = run([tap('w3', T), cap('s3', SMS, MEEZAN, VAGUE, T + 4_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(waiting(b)).toEqual([]);
+  });
+
+  test('that vague text first: Wallet goes in and the text leaves the list', () => {
+    const b = run([cap('s4', SMS, MEEZAN, VAGUE, T), tap('w4', T + 4_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 112500, account: 'a-mzn' });
+    expect(waiting(b)).toEqual([]);
+  });
+
+  test('a vague text an hour after a Wallet payment is not taken for it', () => {
+    const b = run([tap('w5', T), cap('s5', SMS, MEEZAN, VAGUE, T + 60 * 60_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(waiting(b)).toHaveLength(1);
+  });
+});
