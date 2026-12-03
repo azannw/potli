@@ -279,6 +279,8 @@ export function cleanBook(raw: any): Book | null {
   if (merchantCats) settings.merchantCats = merchantCats;
   const selfNames = cleanLearned(rs.selfNames, 60);
   if (selfNames) settings.selfNames = selfNames;
+  const smsSenders = cleanLearned(rs.smsSenders, 40);
+  if (smsSenders) settings.smsSenders = smsSenders;
   const captures = cleanSeen(raw.captures);
   return {
     v: 1,

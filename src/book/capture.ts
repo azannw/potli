@@ -90,6 +90,8 @@ export interface Seen extends Read {
   place?: Place;
   /** A move between your accounts: the other bank's alert for the same money. */
   pair?: string;
+  /** A text message's sender, so a bank's new short code can be learned from it. */
+  from?: string;
 }
 
 export const KEEP_DAYS = 60;
@@ -120,7 +122,7 @@ export const SOURCES: Source[] = [
   },
   { id: 'meezan', name: 'Meezan Bank', pkgs: ['invo8.meezan.mb'], senders: ['MEEZAN', 'MEEZANBANK', 'MEEZAN BANK', '8079'], words: ['meezan'], iban: 'MEZN' },
   { id: 'ubl', name: 'UBL', pkgs: ['app.com.brd'], senders: ['UBL'], words: ['ubl'], iban: 'UNIL' },
-  { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB'], words: ['mcb'], iban: 'MUCB' },
+  { id: 'mcb', name: 'MCB', pkgs: ['com.mcb.mcblive'], senders: ['MCB', '6222'], words: ['mcb'], iban: 'MUCB' },
   {
     id: 'allied',
     name: 'Allied Bank',
@@ -541,7 +543,7 @@ const dayNo = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(
 
 // ---------------------------------------------------------------- reading one notification
 
-export function readCapture(c: Capture): Read {
+export function readCapture(c: Capture, senders?: Record<string, string>): Read {
   const sms = SMS_APPS.includes(c.pkg);
   const body = clean(c.text);
   const title = clean(c.title);
@@ -552,7 +554,9 @@ export function readCapture(c: Capture): Read {
   let src = SOURCES.find((s) => s.pkgs.includes(c.pkg));
   let sure = !!src;
   if (!src && sms) {
-    src = senderSource(title);
+    // A sender learned from the bank's own app alert counts as the bank.
+    const learned = senders?.[title.trim().toUpperCase()];
+    src = senderSource(title) ?? SOURCES.find((s) => s.id === learned);
     sure = !!src;
   }
   // Named in the text, from a short code or a name (never from a personal number).
@@ -782,6 +786,8 @@ export interface Outcome {
   change?: { seen: { id: string; patch: Partial<Seen> }; txn?: Txn };
   /** Cash from a machine: the bank's fee, a second entry from the same alert. */
   fee?: Txn;
+  /** A bank's SMS sender learned from its own app alert for the same payment. */
+  learn?: { from: string; source: string };
 }
 
 const sameDayish = (a: string, b: string) => Math.abs(dayNo(a) - dayNo(b)) <= 1;
@@ -887,15 +893,56 @@ export function decide(book: Book, c: Capture, newTxnId: string, now: number): O
   // Posted again (an update, a restart): already handled.
   if (prior.some((s) => s.id === c.id)) return null;
 
-  const r = readCapture(c);
-  if (r.ignore || !r.amount) return { seen: { ...base, state: 'ignored' } };
-  const place = capturePlace(c);
-
-  const text = clean(c.title && !c.text.includes(c.title) ? `${c.title}: ${c.text}` : c.text).slice(0, 400);
+  const read = readCapture(c, book.settings.smsSenders);
+  if (read.ignore || !read.amount) return { seen: { ...base, state: 'ignored' } };
+  const r = { ...read, amount: read.amount };
   const hash = textHash(c.text);
-  const keep: Seen = { ...base, ...r, text, hash, state: 'check', ...(place ? { place } : {}) };
+  const twin = findTwin(prior, c, r, hash);
+  if (!twin) return decideNew(book, c, r, hash, newTxnId, now);
 
-  if (findTwin(prior, c, r, hash)) return { seen: { ...base, ...r, hash, state: 'duplicate' } };
+  // The same payment again: the first one stands. A text from a sender Potli did not
+  // know teaches it, so next time the text, often the first to come, is enough.
+  const learn = senderToLearn(twin, c, r);
+  const also = learn ? { learn } : {};
+  // That first one is a text from an unknown sender, waiting in the list: the bank's own alert is sure, so it goes in instead.
+  if (twin.state === 'check' && twin.why === 'source' && r.sure && r.source) {
+    const out = decideNew(book, c, r, hash, newTxnId, now);
+    if (out.seen.state === 'recorded' && out.txn && !out.change) {
+      return { ...out, change: { seen: { id: twin.id, patch: { state: 'added', txn: out.txn.id } } }, ...also };
+    }
+  }
+  return { seen: { ...base, ...r, hash, state: 'duplicate' }, ...also };
+}
+
+/**
+ * One payment seen twice, a text and the bank's app: when the text came from a
+ * sender Potli did not know but names the same bank, that sender is the bank.
+ */
+function senderToLearn(twin: Seen, c: Capture, r: Read): { from: string; source: string } | undefined {
+  // Which of the two is the text from an unknown sender, and which the sure alert.
+  let from: string | undefined;
+  let named: string | undefined;
+  let sure: Read;
+  if (SMS_APPS.includes(c.pkg) && !r.sure) {
+    from = clean(c.title);
+    named = r.source;
+    sure = twin;
+  } else if (twin.from && !twin.sure) {
+    from = twin.from;
+    named = twin.source;
+    sure = r;
+  } else return undefined;
+  if (!from || !named || !sure.sure || sure.source !== named || isPhone(from)) return undefined;
+  return { from: from.toUpperCase().slice(0, 40), source: named };
+}
+
+/** A notification that is not one already seen: what it is. */
+function decideNew(book: Book, c: Capture, r: Read & { amount: number }, hash: string, newTxnId: string, now: number): Outcome {
+  const base = { id: c.id, at: c.at, pkg: c.pkg };
+  const place = capturePlace(c);
+  const text = clean(c.title && !c.text.includes(c.title) ? `${c.title}: ${c.text}` : c.text).slice(0, 400);
+  const from = SMS_APPS.includes(c.pkg) && c.title.trim() ? { from: clean(c.title).slice(0, 40) } : {};
+  const keep: Seen = { ...base, ...r, text, hash, state: 'check', ...from, ...(place ? { place } : {}) };
 
   const check = (why: Why): Outcome => ({ seen: { ...keep, state: 'check', why } });
   // No direction: worth a look from a bank, noise from anyone else.
@@ -1051,6 +1098,7 @@ export function cleanSeen(raw: unknown): Seen[] {
     if (okId(x.via)) row.via = x.via;
     if (okId(x.pair)) row.pair = x.pair;
     if (x.atm === true) row.atm = true;
+    if (typeof x.from === 'string' && x.from) row.from = x.from.slice(0, 40);
     if (x.sure === true) row.sure = true;
     if (typeof x.merchant === 'string') row.merchant = s(x.merchant, 40);
     if (typeof x.last4 === 'string' && /^\d{4}$/.test(x.last4)) row.last4 = x.last4;
@@ -1109,6 +1157,10 @@ export function applyCaptures(book: Book, list: Capture[], now: number, newId: (
   let recorded = 0;
   for (const c of [...list].sort((a, b) => a.at - b.at)) {
     const out = decide(next, c, newId(), now);
+    if (out?.learn) {
+      const { from, source } = out.learn;
+      next = { ...next, settings: { ...next.settings, smsSenders: { ...next.settings.smsSenders, [from]: source } } };
+    }
     // Only what you may look at again is kept: an ignored or doubled notification leaves nothing.
     if (!out || out.seen.state === 'ignored' || out.seen.state === 'duplicate') continue;
     let captures = [...(next.captures ?? []), out.seen];

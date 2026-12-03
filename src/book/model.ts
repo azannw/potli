@@ -155,6 +155,11 @@ export interface Settings {
    * Kept on the phone with the rest of the book, so an update keeps it.
    */
   selfNames?: Record<string, string>;
+  /**
+   * Learned: a bank's SMS sender Potli did not know (a short code such as 1234),
+   * from the bank's own app alert for the same payment (sender -> source id).
+   */
+  smsSenders?: Record<string, string>;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

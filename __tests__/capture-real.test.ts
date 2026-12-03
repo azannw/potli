@@ -350,3 +350,52 @@ describe('your own name on an alert', () => {
     expect(made(b)[1]).toMatchObject({ kind: 'expense' });
   });
 });
+
+// A bank's text from a short code Potli does not know: the bank's own app alert for the
+// same payment goes in, and the sender is learned, so the next text, often the first
+// to come, goes in by itself.
+describe('a bank text from an unknown sender', () => {
+  const HBL_APP = 'com.hbl.android.hblmobilebanking';
+  const T = new Date(2026, 11, 3, 13, 20).getTime();
+  const TEXT = 'PKR 2,970.00 has been debited from your HBL A/C ****1234 for PTCL bill payment on 03-Dec-2026';
+  const APP = 'PKR 2,970.00 paid to PTCL from your account ****1234';
+  const cap = (id: string, pkg: string, title: string, text: string, at: number): Capture => ({ id, pkg, title, text, at });
+  let n = 0;
+  const run = (b: Book, list: Capture[], at = T) => applyCaptures(b, list, at + 60_000, () => `u${++n}`).book;
+  const made = (b: Book) => b.txns.filter((t) => t.auto);
+  const waiting = (b: Book) => (b.captures ?? []).filter((s) => s.state === 'check');
+
+  test('the text first: the app alert goes in, the text leaves the list, the sender is learned', () => {
+    const b = run(book(), [cap('t1', SMS, '1234', TEXT, T), cap('a1', HBL_APP, 'HBL', APP, T + 20_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(made(b)[0]).toMatchObject({ kind: 'expense', amount: 297000, account: 'a-hbl' });
+    expect(waiting(b)).toEqual([]);
+    expect(b.settings.smsSenders).toEqual({ '1234': 'hbl' });
+  });
+
+  test('the app first: the text adds nothing, and the sender is learned', () => {
+    const b = run(book(), [cap('a2', HBL_APP, 'HBL', APP, T), cap('t2', SMS, '1234', TEXT, T + 20_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(b.settings.smsSenders).toEqual({ '1234': 'hbl' });
+  });
+
+  test('once learned, the text goes in by itself and the app alert after it adds nothing', () => {
+    const taught = run(book(), [cap('t3', SMS, '1234', TEXT, T), cap('a3', HBL_APP, 'HBL', APP, T + 20_000)]);
+    const later = T + 86_400_000;
+    const b = run(taught, [cap('t4', SMS, '1234', TEXT, later), cap('a4', HBL_APP, 'HBL', APP, later + 20_000)], later);
+    expect(made(b)).toHaveLength(2);
+    expect(b.captures?.find((s) => s.id === 't4')).toMatchObject({ state: 'recorded', sure: true });
+  });
+
+  test('a text that does not name the bank teaches nothing, and still adds no second entry', () => {
+    const plain = 'PKR 2,970.00 debited from A/C ****1234 for PTCL bill payment';
+    const b = run(book(), [cap('t5', SMS, '5678', plain, T), cap('a5', HBL_APP, 'HBL', APP, T + 20_000)]);
+    expect(made(b)).toHaveLength(1);
+    expect(b.settings.smsSenders).toBeUndefined();
+  });
+
+  test("MCB's alerts come from 6222", () => {
+    const out = decide(book(), cap('m1', SMS, '6222', 'PKR 1,500.00 debited from your A/C ****1234 at KFC on 03-Dec-2026', T), 'tm1', T);
+    expect(out?.seen).toMatchObject({ state: 'recorded', source: 'mcb', sure: true });
+  });
+});
