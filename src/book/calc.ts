@@ -1,6 +1,7 @@
 // Pure money maths for your own book: dates, periods, balances, totals,
 // categories, budgets, repeating entries and search. No React, no storage.
 import type { Account, Book, Budget, CatKind, Every, Repeat, Txn } from './model';
+import { finds, readQuery, type Findable } from './find';
 import { clock } from '../money';
 
 // ---------------------------------------------------------------- dates (YYYY-MM-DD, no time zones)
@@ -387,20 +388,19 @@ export const everyLabel = (e: Every) =>
 
 // ---------------------------------------------------------------- search
 
-export function matches(t: Txn, q: string, names: { cat: (id?: string) => string; account: (id: string) => string }) {
-  if (!q) return true;
-  const needle = q.toLowerCase();
-  const hay = [t.note, t.desc ?? '', names.cat(t.cat), names.account(t.account), t.to ? names.account(t.to) : '', t.split?.group ?? '', t.place?.name ?? '']
-    .join(' ')
-    .toLowerCase();
-  if (hay.includes(needle)) return true;
-  // "850" or "1,200" finds the amount
-  const digits = needle.replace(/[,\s]/g, '');
-  if (/^\d+(\.\d{1,2})?$/.test(digits)) {
-    const paisa = Math.round(parseFloat(digits) * 100);
-    if (t.amount === paisa || statAmount(t) === paisa) return true;
-    // A whole number also finds amounts with paisa: "5000" finds 5,000.50.
-    if (!digits.includes('.')) return Math.floor(t.amount / 100) === paisa / 100 || Math.floor(statAmount(t) / 100) === paisa / 100;
-  }
-  return false;
+type Names = { cat: (id?: string) => string; account: (id: string) => string };
+
+/** What Activity's search can see in an entry: its words, its figures, its date and time. */
+export function txnFindable(t: Txn, names: Names): Findable {
+  return {
+    texts: [t.note, t.desc ?? '', names.cat(t.cat), names.account(t.account), t.to ? names.account(t.to) : '', t.split?.group ?? '', t.pay?.group ?? '', t.place?.name ?? ''],
+    amounts: [t.amount, statAmount(t)],
+    date: t.date,
+    at: t.created,
+  };
+}
+
+/** One entry against what was typed. A list reads the query once with readQuery and calls finds. */
+export function matches(t: Txn, q: string, names: Names) {
+  return finds(readQuery(q), txnFindable(t, names));
 }

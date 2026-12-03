@@ -234,7 +234,7 @@ export function IconBtn({
 
 type NavAction =
   | { label: string; onPress: () => void; strong?: boolean; disabled?: boolean; danger?: boolean }
-  | { icon: IconName; onPress: () => void; a11y: string; primary?: boolean; disabled?: boolean; danger?: boolean };
+  | { icon: IconName; onPress: () => void; a11y: string; primary?: boolean; disabled?: boolean; danger?: boolean; hidden?: boolean };
 
 function NavItem({ a }: { a: NavAction }) {
   if ('icon' in a) {
@@ -246,7 +246,7 @@ function NavItem({ a }: { a: NavAction }) {
         kind={a.primary ? 'pri' : 'plain'}
         disabled={a.disabled}
         color={a.danger ? C.warn : undefined}
-        style={a.primary ? { marginHorizontal: 4 } : undefined}
+        style={[a.primary && { marginHorizontal: 4 }, a.hidden && s.unseen]}
       />
     );
   }
@@ -1361,6 +1361,7 @@ export const s = StyleSheet.create({
   navSide: { minWidth: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   navMid: { flex: 1, alignItems: 'center', minWidth: 0, paddingHorizontal: 4 },
   ib: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  unseen: { opacity: 0 },
   ibTile: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: C.s1 },
   ibPri: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fg },
   navText: { height: 44, paddingHorizontal: 12, justifyContent: 'center' },

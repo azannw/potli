@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, PanResponder, Pressable, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, Easing, FlatList, Keyboard, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { C, F } from '../theme';
-import { Big, Button, Empty, Fab, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs, toast } from '../ui';
+import { Big, Button, Empty, Fab, Field, Head, Icon, Label, Nav, Row, Screen, SideBar, T, Tabs, toast } from '../ui';
 import { currentUid, NewEntry, registerDevice, removeEntry, saveEntry, useEntries, useGroup } from '../data';
-import { balances, Entry, settleUp } from '../money';
+import { balances, Entry, entryFindable, settleUp } from '../money';
+import { finds, readQuery } from '../book/find';
 import { DAYS, shortDate, weekday } from '../book/calc';
 import { useFmt } from '../parts';
 import { deleteTxn, getBook, rememberGroup, restoreTxn, updateTxn } from '../book/store';
@@ -78,6 +79,27 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const group = useGroup(gid);
   const { entries, loading } = useEntries(gid);
   const [tab, setTab] = useState<'balances' | 'expenses'>('balances');
+  // Searching the payments: null when the search bar is closed.
+  const [q, setQ] = useState<string | null>(null);
+  const searching = q !== null;
+  // 0 closed, 1 open: the search icon grows to the left into a bar over the group's name.
+  const opening = useRef(new Animated.Value(0)).current;
+  const { width: screenW } = useWindowDimensions();
+  const [tabsH, setTabsH] = useState(48);
+  const openSearch = () => {
+    setTab('expenses');
+    setQ((v) => v ?? '');
+    Animated.timing(opening, { toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  };
+  const closeSearch = () => {
+    Keyboard.dismiss();
+    setQ('');
+    Animated.timing(opening, { toValue: 0, duration: 220, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(({ finished }) => {
+      if (finished) setQ(null);
+    });
+  };
+  const closer = useRef(closeSearch);
+  closer.current = closeSearch;
   const uid = currentUid();
   const { f, r } = useFmt();
   const title = route.params.name ?? group?.name;
@@ -123,18 +145,38 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   const name = (id: string) => (id === me?.id ? 'You' : members.find((m) => m.id === id)?.name ?? 'Someone');
   const obj = (id: string) => (id === me?.id ? 'you' : name(id));
 
+  // The payments that match what is typed in the search bar, or all of them.
+  const typed = q?.trim() ?? '';
+  const found = useMemo(() => {
+    if (!typed) return entries;
+    const who = (id: string) => (id === me?.id ? 'You' : members.find((m) => m.id === id)?.name ?? '');
+    const parts = readQuery(typed);
+    return entries.filter((e) => finds(parts, entryFindable(e, who, me?.id)));
+  }, [entries, typed, members, me]);
+
+  // Back closes the search bar before it leaves the group.
+  useEffect(() => {
+    if (!searching) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closer.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [searching]);
+
   const items: Item[] = useMemo(() => {
     const out: Item[] = [];
     let i = 0;
-    while (i < entries.length) {
-      const date = entries[i].date;
+    while (i < found.length) {
+      const date = found[i].date;
       const day: Entry[] = [];
-      while (i < entries.length && entries[i].date === date) day.push(entries[i++]);
+      while (i < found.length && found[i].date === date) day.push(found[i++]);
       out.push({ type: 'head', date, spent: day.reduce((s, e) => (e.type === 'expense' ? s + e.amount : s), 0) });
       day.forEach((e, j) => out.push({ type: 'entry', e, last: j === day.length - 1 }));
     }
     return out;
-  }, [entries]);
+  }, [found]);
+  const foundSpent = found.reduce((sum, e) => (e.type === 'expense' ? sum + e.amount : sum), 0);
 
   if (!group && gaveUp) {
     return (
@@ -264,28 +306,96 @@ export default function Group({ navigation, route }: Props<'Group'>) {
           </SwipeDelete>
         )
       }
-      ListEmptyComponent={ready ? <Empty title="No payments yet" /> : undefined}
+      ListHeaderComponent={
+        ready && typed && found.length ? (
+          <Head left={`${found.length} ${found.length === 1 ? 'payment' : 'payments'}`} right={foundSpent ? `Spent ${f(foundSpent)}` : undefined} />
+        ) : undefined
+      }
+      ListEmptyComponent={ready ? <Empty title={typed ? 'Nothing found' : 'No payments yet'} /> : undefined}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingBottom: 100 }}
     />
   );
 
+  // The search bar's frame, from the search icon's own spot (left of Invite) to the
+  // whole strip. The nav is 52 high, its icons 44 wide, 6 from the edge.
+  const grow = (from: number, to: number) => opening.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+  const fade = (from: number, to: number, a = 0, b = 1) => opening.interpolate({ inputRange: [a, b], outputRange: [from, to], extrapolate: 'clamp' });
+
   return (
     <Screen>
-      <Nav
-        back={() => navigation.goBack()}
-        title={title}
-        right={[
-          { icon: 'uplus', a11y: 'Invite people', onPress: () => navigation.navigate('Invite', { gid }) },
-        ]}
-      />
-      <Tabs
-        tabs={[
-          { key: 'balances', label: 'Balances' },
-          { key: 'expenses', label: 'Payments' },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
+      <View>
+        <Nav
+          back={() => (searching ? closeSearch() : navigation.goBack())}
+          title={title}
+          right={[
+            // Search is for the Payments list only. While the bar is out, its own icon
+            // stands in for this one, so there are never two.
+            ...(tab === 'expenses' || searching ? [{ icon: 'search' as const, a11y: 'Search payments', onPress: openSearch, hidden: searching }] : []),
+            { icon: 'uplus', a11y: 'Invite people', onPress: () => navigation.navigate('Invite', { gid }) },
+          ]}
+        />
+        {searching ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+            {/* The back arrow, the group's name and Invite fade under the page colour as the bar comes over them. */}
+            <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: C.bg, opacity: fade(0, 1, 0, 0.5) }} />
+            <Animated.View
+              style={{
+                position: 'absolute',
+                top: 4,
+                height: 44,
+                left: grow(screenW - 94, 12),
+                right: grow(50, 12),
+                borderRadius: grow(22, 12),
+                overflow: 'hidden',
+                flexDirection: 'row',
+                alignItems: 'center',
+              }}>
+              <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.s1, opacity: fade(0, 1, 0, 0.35) }]} />
+              {/* The search icon itself: it rides the bar's left edge. */}
+              <View style={{ width: 44, alignItems: 'center' }} pointerEvents="none">
+                <Icon name="search" size={22} color={C.fg} stroke={1.8} />
+              </View>
+              <Animated.View style={{ flex: 1, opacity: fade(0, 1, 0.55, 1) }}>
+                <Field
+                  value={q ?? ''}
+                  onChangeText={setQ}
+                  placeholder="Note, amount, date or time"
+                  focusDelay={60}
+                  returnKeyType="search"
+                  accessibilityLabel="Search payments"
+                  style={{ height: 44, paddingVertical: 0, borderBottomWidth: 0 }}
+                />
+              </Animated.View>
+              {/* The one way out of the search: it shrinks back into the icon. */}
+              <Animated.View style={{ opacity: fade(0, 1, 0.55, 1) }}>
+                <Pressable
+                  onPress={closeSearch}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close search"
+                  style={({ pressed }) => [{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.5 }]}>
+                  <Icon name="x" size={20} color={C.fg2} />
+                </Pressable>
+              </Animated.View>
+            </Animated.View>
+          </View>
+        ) : null}
+      </View>
+      {/* The tabs fold away while searching: the search covers Payments only. */}
+      <Animated.View
+        onLayout={(e) => {
+          if (!searching) setTabsH(e.nativeEvent.layout.height);
+        }}
+        style={searching ? { height: grow(tabsH, 0), opacity: fade(1, 0, 0, 0.5), overflow: 'hidden' } : undefined}>
+        <Tabs
+          tabs={[
+            { key: 'balances', label: 'Balances' },
+            { key: 'expenses', label: 'Payments' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </Animated.View>
       <View style={{ flex: 1 }}>{tab === 'balances' ? balancesView : expensesView}</View>
       <Fab onPress={() => navigation.navigate('Expense', { gid })} a11y="Add a group expense" bottom={16} />
     </Screen>

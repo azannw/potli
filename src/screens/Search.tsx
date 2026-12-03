@@ -4,7 +4,8 @@ import { C } from '../theme';
 import { Empty, Field, Head, Icon, Nav, Screen, Tabs, s as ui } from '../ui';
 import { useBook } from '../book/store';
 import type { Kind } from '../book/model';
-import { matches, sortTxns, statAmount } from '../book/calc';
+import { sortTxns, statAmount, txnFindable } from '../book/calc';
+import { finds, readQuery } from '../book/find';
 import { TxnRow, useFmt, useNames } from '../parts';
 import type { Props } from '../nav';
 
@@ -20,8 +21,10 @@ export default function Search({ navigation }: Props<'Search'>) {
   const found = useMemo(() => {
     const text = q.trim();
     if (!text && kind === 'all') return [];
+    // Read once, then checked against every entry.
+    const parts = readQuery(text);
     return sortTxns(
-      book.txns.filter((t) => (kind === 'all' || (t.kind === kind && !t.adjust)) && matches(t, text, names)),
+      book.txns.filter((t) => (kind === 'all' || (t.kind === kind && !t.adjust)) && finds(parts, txnFindable(t, names))),
     );
   }, [book.txns, q, kind, names]);
 
@@ -38,7 +41,7 @@ export default function Search({ navigation }: Props<'Search'>) {
           <Field
             value={q}
             onChangeText={setQ}
-            placeholder="Note, category, account or amount"
+            placeholder="Note, amount, date or time"
             focusDelay={350}
             returnKeyType="search"
             accessibilityLabel="Search entries"

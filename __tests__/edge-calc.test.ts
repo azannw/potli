@@ -473,9 +473,10 @@ describe('search', () => {
     expect(matches(x, '850.5', names)).toBe(true);
     expect(matches(x, '850.50', names)).toBe(true);
     expect(matches(x, ' 3 600 ', names)).toBe(true);
-    expect(matches(x, '36', names)).toBe(false); // no partial amounts
+    expect(matches(x, '36', names)).toBe(true); // what is typed so far is the start of a figure
+    expect(matches(x, '37', names)).toBe(false);
     expect(matches(x, '850.505', names)).toBe(false);
-    expect(matches(x, '-3600', names)).toBe(false);
+    expect(matches(x, '-3600', names)).toBe(true); // the sign is not part of the figure
     expect(matches(t({ kind: 'expense', amount: MAX, date: '2026-11-30' }), '999,999,999.99', names)).toBe(true);
   });
 

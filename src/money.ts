@@ -1,5 +1,6 @@
 // Money is whole paisa (integers) everywhere. Decimals only exist at the edges:
 // parsing what the user types and formatting what they read.
+import { finds, readQuery, type Findable } from './book/find';
 
 /** equal: the amount is shared evenly. exact: each person's amount is typed in. */
 export type SplitMode = 'equal' | 'exact';
@@ -245,4 +246,24 @@ export function parseSigned(text: string): number | null {
   const neg = t.startsWith('-');
   const v = parseRupees(neg ? t.slice(1) : t);
   return v === null ? null : neg ? -v : v;
+}
+
+/**
+ * What a group's payment search can see: the expense's title and note, who paid (or
+ * who paid whom), every figure the row shows (the bill, your share, what you get back),
+ * the date, and the time when it was entered that same day (as the entry shows it).
+ */
+export function entryFindable(e: Entry, name: (id: string) => string, me?: string): Findable {
+  const at = e.createdAt && isoDay(new Date(e.createdAt)) === e.date ? e.createdAt : undefined;
+  if (e.type === 'payment') return { texts: [e.note ?? '', name(e.from), name(e.to)], amounts: [e.amount], date: e.date, at };
+  const mine = me ? e.owed[me] ?? 0 : 0;
+  const amounts = [e.amount];
+  if (mine) amounts.push(mine);
+  if (me && e.paidBy === me && e.amount > mine) amounts.push(e.amount - mine);
+  return { texts: [e.title, e.note ?? '', name(e.paidBy)], amounts, date: e.date, at };
+}
+
+/** One entry against what was typed. A list reads the query once with readQuery and calls finds. */
+export function entryMatches(e: Entry, q: string, name: (id: string) => string, me?: string): boolean {
+  return finds(readQuery(q), entryFindable(e, name, me));
 }
