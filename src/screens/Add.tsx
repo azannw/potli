@@ -39,7 +39,7 @@ import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
 import { atTime, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, DateTimeRow, namesOf, NoteRow, parseTyped, PeopleRows, useFmt } from '../parts';
-import { balances as groupBalances, computeSplit, firstName, plain, settleUp } from '../money';
+import { balances as groupBalances, computeSplit, fillBelow, firstName, plain, settleUp } from '../money';
 import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntries, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
 import { fromHistory, guessCat, resolveAccount } from '../book/capture';
@@ -76,6 +76,24 @@ interface Payback {
 
 export default function Add({ navigation, route }: Props<'Add'>) {
   const params = route.params ?? {};
+  // Came in from the notification with no slide up: it still slides down on the way out.
+  // Only once it is in: set on mount, the slide took over the way in as well.
+  useEffect(() => {
+    if (!params.quick) return;
+    let done = false;
+    const slide = () => {
+      if (done) return;
+      done = true;
+      navigation.setOptions({ animation: 'slide_from_bottom' });
+    };
+    const off = navigation.addListener('transitionEnd', slide);
+    const t = setTimeout(slide, 600);
+    return () => {
+      off();
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const book = useBook();
   const names = useMemo(() => namesOf(book), [book]);
   const { f } = useFmt();
@@ -462,7 +480,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     to !== opened.to ||
     cat !== opened.cat ||
     date !== opened.date;
-  // Back keeps what was typed. An entry being edited is saved, with Undo; an alert in
+  // Back keeps what was typed, quietly: an entry being edited is saved; an alert in
   // To check stays there with it, for when it is opened again. Only a new entry asks.
   const editedMore =
     !!existing &&
@@ -472,18 +490,13 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     if (existing) {
       if (!changed && !editedMore) return true;
       if (!canSave) return false;
-      const before = existing;
       if (!commit()) return true;
       savedRef.current = true;
-      // Undo puts it back as it was: only for an entry that touches no group.
-      const undoable = !before.split && !before.pay && !split && !payback && before.photo === photo;
-      toast('Saved', undoable ? { label: 'Undo', onPress: () => updateTxn(before) } : undefined);
       return true;
     }
     if (fromCap && fromCap.state === 'check') {
       if (changed) {
         keepCaptureDraft(fromCap.id, { kind, expr, note: note.trim(), desc: desc.trim(), cat, account, to, date });
-        toast('Kept in To check');
       }
       return true;
     }
@@ -1409,7 +1422,17 @@ function SplitEditor({
                     onMode={setMode}
                     owed={result?.owed ?? {}}
                     typed={split.typed}
-                    onType={(id, text) => update({ typed: { ...split.typed, [id]: text } })}
+                    onType={(id, text) =>
+                      update({
+                        typed: fillBelow(
+                          amount,
+                          people.map((p) => p.id).filter((p) => split.chosen.includes(p)),
+                          split.typed,
+                          id,
+                          text,
+                        ),
+                      })
+                    }
                   />
                   {amount <= 0 ? (
                     <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12 }}>

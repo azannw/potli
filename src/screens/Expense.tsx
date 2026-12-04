@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from '../theme';
 import { Box, Choices, Item, Label, Nav, Screen, Sheet, T, toast } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { computeSplit, isoDay, plain, SplitMode } from '../money';
+import { computeSplit, fillBelow, isoDay, plain, SplitMode } from '../money';
 import { evalExpr, pressKey, toKeys } from '../book/keypad';
 import { AmountLine, CalcKeys, FullCalc } from '../calculator';
 import { DateSheet, DateTimeRow, NoteRow, parseTyped, PeopleRows } from '../parts';
@@ -176,7 +176,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
             onMode={switchMode}
             owed={split.owed}
             typed={typed}
-            onType={(mid, t) => setTyped((c) => ({ ...c, [mid]: t }))}
+            onType={(mid, t) => setTyped((c) => fillBelow(total, chosen, c, mid, t))}
           />
         </ScrollView>
       </KeyboardAvoidingView>

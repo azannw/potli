@@ -1232,7 +1232,8 @@ export function Icon({ name, size = 22, color = C.fg, stroke = 1.7 }: { name: Ic
 
 // ---------------------------------------------------------------- logo: the potli, a tied money pouch
 
-const POTLI = [
+/** The pouch, then its tied top (the opening screen moves the two apart). */
+export const POTLI = [
   'M12 8.6c-4.9 0-8 4.4-8 8.1 0 2.4 1.7 3.8 4.2 3.8h7.6c2.5 0 4.2-1.4 4.2-3.8 0-3.7-3.1-8.1-8-8.1z',
   'M8.7 3.6c1.2.4 2.2 1.2 3.3 2.4 1.1-1.2 2.1-2 3.3-2.4.5 1.4-.1 2.7-1.1 3.5h-4.4c-1-.8-1.6-2.1-1.1-3.5z',
 ];

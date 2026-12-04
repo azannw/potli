@@ -4,8 +4,9 @@
     <style name="Base.AppTheme" parent="Theme.AppCompat.NoActionBar">
         <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
-        <!-- Dark window from the first frame, so the app never flashes white. -->
-        <item name="android:windowBackground">@color/app_bg</item>
+        <!-- Dark window from the first frame, so the app never flashes white, with the
+             potli in the middle until the app draws over it (drawable/launch_bg.xml). -->
+        <item name="android:windowBackground">@drawable/launch_bg</item>
         <!-- With edgeToEdgeEnabled=true, React Native makes both bars transparent at runtime,
              so these two only apply before that runs; the window background shows through. -->
         <item name="android:statusBarColor">@color/app_bg</item>

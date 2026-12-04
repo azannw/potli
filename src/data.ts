@@ -339,22 +339,48 @@ export function useEntries(gid: string): { entries: Entry[]; loading: boolean } 
 
 export type NewEntry = Omit<ExpenseEntry, 'id' | 'createdAt'> | Omit<PaymentEntry, 'id' | 'createdAt'>;
 
+/**
+ * Everyone an entry concerns (a part of it, paid it, a payment to or from them)
+ * gets a notification that it was added or changed, once the server has it. The
+ * worker checks that you wrote it last; a deleted one tells no one.
+ */
+async function tellOthers(gid: string, eid: string, edit: boolean): Promise<void> {
+  const user = getAuth().currentUser;
+  if (!REMIND_URL || !user) return;
+  try {
+    const token = await getIdToken(user);
+    await fetch(`${REMIND_URL}/entry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ gid, eid, edit }),
+    });
+  } catch {
+    // Offline or the worker is down: the entry is saved all the same.
+  }
+}
+
 /** Saves an expense or payment and returns its id (known at once, even offline). */
 export function saveEntry(gid: string, entry: NewEntry, id?: string): string {
   const { note, ...rest } = entry;
   const data: Record<string, unknown> = { ...rest, note: note?.trim() ?? '', updatedAt: serverTimestamp(), updatedBy: currentUid() };
   if (id) {
-    updateDoc(doc(db(), 'groups', gid, 'entries', id), data).catch(() => {});
+    updateDoc(doc(db(), 'groups', gid, 'entries', id), data)
+      .then(() => tellOthers(gid, id, true))
+      .catch(() => {});
     return id;
   }
   const ref = doc(collection(db(), 'groups', gid, 'entries'));
-  setDoc(ref, { ...data, createdAt: serverTimestamp(), createdBy: currentUid() }).catch(() => {});
+  setDoc(ref, { ...data, createdAt: serverTimestamp(), createdBy: currentUid() })
+    .then(() => tellOthers(gid, ref.id, false))
+    .catch(() => {});
   return ref.id;
 }
 
 /** Changes only the given fields of an entry, for example a payment's amount and date. */
 export function patchEntry(gid: string, id: string, fields: Record<string, unknown>): void {
-  updateDoc(doc(db(), 'groups', gid, 'entries', id), { ...fields, updatedAt: serverTimestamp(), updatedBy: currentUid() }).catch(() => {});
+  updateDoc(doc(db(), 'groups', gid, 'entries', id), { ...fields, updatedAt: serverTimestamp(), updatedBy: currentUid() })
+    .then(() => tellOthers(gid, id, true))
+    .catch(() => {});
 }
 
 export function removeEntry(gid: string, id: string): void {

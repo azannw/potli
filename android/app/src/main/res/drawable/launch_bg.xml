@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window behind the app: the dark ground with the potli in the middle, where
+     Android's launch screen and the app's opening screen both draw it. Between the
+     two (the moment the app takes to draw its first frame) this is what shows, so the
+     potli never blinks out. Everything the app draws covers it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/app_bg" />
+    <item
+        android:width="96dp"
+        android:height="96dp"
+        android:gravity="center"
+        android:drawable="@drawable/potli_logo" />
+</layer-list>

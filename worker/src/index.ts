@@ -6,6 +6,7 @@ import { verifyIdToken } from './idtoken.ts';
 import { getDoc, patchDoc, sendPush, str, type Env, type Fields } from './google.ts';
 import { ApiError, UpstreamError, clipName, formatAmount } from './util.ts';
 import { announce } from './release.ts';
+import { entryAdded } from './entry.ts';
 
 const GID_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{9}$/;
 // Member ids are "m0", "m1"... No "_" (it separates the parts of a reminder doc id) and no "/".
@@ -117,6 +118,18 @@ export default {
       } catch (e) {
         console.error('release announce failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown');
         return json(502, { error: 'upstream' });
+      }
+    }
+    // An expense or payment was added or changed: tell everyone it concerns (entry.ts).
+    if (request.method === 'POST' && pathname === '/entry') {
+      try {
+        const uid = await callerUid(request, env);
+        return json(200, { sent: await entryAdded(request, env, uid) });
+      } catch (e) {
+        if (e instanceof ApiError) return json(e.status, { error: e.code }, e.headers);
+        console.error('entry notice failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown');
+        if (e instanceof UpstreamError) return json(502, { error: 'upstream' });
+        return json(500, { error: 'internal' });
       }
     }
     if (request.method !== 'POST' || pathname !== '/remind') return json(404, { error: 'not-found' });

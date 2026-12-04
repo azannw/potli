@@ -1,5 +1,6 @@
 package com.azannw.split
 
+import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.widget.RemoteViews
+import android.window.SplashScreen
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.text.SimpleDateFormat
@@ -72,7 +74,14 @@ object Notifier {
   private fun open(ctx: Context, url: String, code: Int): PendingIntent {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url), ctx, MainActivity::class.java)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    return PendingIntent.getActivity(ctx, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    // Android 13+: open on the plain dark ground, not the potli. A tap here asks for
+    // one screen (Add, Search), and an opening screen in front of it only slows it.
+    val opts = if (Build.VERSION.SDK_INT >= 33) {
+      ActivityOptions.makeBasic().setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR).toBundle()
+    } else {
+      null
+    }
+    return PendingIntent.getActivity(ctx, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT, opts)
   }
 
   private fun broadcast(ctx: Context, action: String, code: Int): PendingIntent {

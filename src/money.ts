@@ -153,6 +153,23 @@ export function computeSplit(
   return { owed, ok: false, status: left > 0 ? `${rs(left)} left` : `${rs(-left)} too much` };
 }
 
+/**
+ * By amount, typed top to bottom: one person's amount was typed, and what is left
+ * after them and everyone above them is shared equally by everyone below. No one
+ * above changes. `order` is the people chosen, in the order they are listed.
+ */
+export function fillBelow(total: number, order: string[], typed: Record<string, string>, id: string, text: string): Record<string, string> {
+  const next = { ...typed, [id]: text };
+  const at = order.indexOf(id);
+  const below = order.slice(at + 1);
+  if (total <= 0 || at < 0 || below.length === 0) return next;
+  const above = order.slice(0, at + 1).reduce((sum, k) => sum + (parseRupees((next[k] ?? '').trim() || '0') ?? 0), 0);
+  const left = Math.max(0, total - above);
+  const shares = left > 0 ? computeSplit(left, 'equal', below, {}).owed : {};
+  below.forEach((k) => (next[k] = plain(shares[k] ?? 0).replace(/,/g, '')));
+  return next;
+}
+
 /** "Omar Ali" -> "Omar": the first word, for small spaces like the member circles. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 

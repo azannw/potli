@@ -147,6 +147,23 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
+/**
+ * Undo for "Show my part in Activity", tried on one phone on 2026-12-04 and taken back:
+ * a bank alert it had marked Paid back, or joined to a group expense, is the plain
+ * entry it was again. Its group parts had no account, so cleanTxn drops them.
+ */
+function undoGroupParts(t: any, otherCat: string | undefined): any {
+  if (!t || typeof t !== 'object') return t;
+  let out = t;
+  if (out.pay?.auto === true) {
+    out = { ...out, pay: undefined, adjust: undefined };
+    if (typeof out.note === 'string' && /paid back/i.test(out.note)) out.note = '';
+    if (out.kind === 'expense' && !out.cat && otherCat) out.cat = otherCat;
+  }
+  if (out.split?.auto === true) out = { ...out, split: undefined };
+  return out;
+}
+
 function cleanTxn(t: any, accounts: Set<string>): Txn | null {
   if (!t || typeof t !== 'object') return null;
   if (!['expense', 'income', 'transfer'].includes(t.kind)) return null;
@@ -230,8 +247,9 @@ export function cleanBook(raw: any): Book | null {
     .map((c) => ({ id: c.id, name: str(c.name, 24) || 'Other', kind: c.kind, ...(c.hidden === true ? { hidden: true } : {}) }));
   // Two entries with one id would delete or edit together: the second gets a new id.
   const txnIds = new Set<string>();
+  const otherCat = cats.find((c) => c.kind === 'expense' && c.name.toLowerCase() === 'other')?.id;
   const txns = arr(raw.txns)
-    .map((t) => cleanTxn(t, ids))
+    .map((t) => cleanTxn(undoGroupParts(t, otherCat), ids))
     .filter((t): t is Txn => t !== null)
     .map((t) => {
       const out = txnIds.has(t.id) ? { ...t, id: newId() } : t;

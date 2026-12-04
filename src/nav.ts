@@ -7,7 +7,8 @@ export type Stack = {
   Main: { tab?: TabKey } | undefined;
   // New entry, or edit with id. `saved` fills it from a saved entry; `date` and `account` preset them.
   // `capture`: a notification from the check list, to add as an entry.
-  Add: { kind?: Kind; id?: string; date?: string; account?: string; saved?: string; capture?: string } | undefined;
+  // quick: opened from the notification, so it came in with no slide.
+  Add: { kind?: Kind; id?: string; date?: string; account?: string; saved?: string; capture?: string; quick?: boolean } | undefined;
   Check: undefined;
   Pc: undefined;
   About: undefined;

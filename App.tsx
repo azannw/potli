@@ -1,5 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, BackHandler, DeviceEventEmitter, Easing, Linking, Modal, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  AppState,
+  BackHandler,
+  DeviceEventEmitter,
+  Easing,
+  Linking,
+  Modal,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNavigationContainerRef, DarkTheme, NavigationContainer, StackActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -7,7 +22,7 @@ import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedAp
 import { C, F } from './src/theme';
 import { listenForUpdates, myGroups, useUid } from './src/data';
 import { UidContext } from './src/uid';
-import { Button, Logo, T, toast, ToastHost } from './src/ui';
+import { Button, Logo, POTLI, T, toast, ToastHost } from './src/ui';
 import {
   askForQuickAddOnce,
   catchUp,
@@ -66,9 +81,10 @@ function routeUrl(url: string | null) {
   const cur = nav.getCurrentRoute();
   const add = /^hisaab:\/\/add\/(expense|income|transfer)/.exec(url);
   if (add) {
+    // `quick`: in at once, with no slide up, as a tap in the shade expects.
     const kind = add[1] as 'expense' | 'income' | 'transfer';
-    if (cur?.name === 'Add') nav.dispatch(StackActions.replace('Add', { kind }));
-    else nav.navigate('Add', { kind });
+    if (cur?.name === 'Add') nav.dispatch(StackActions.replace('Add', { kind, quick: true }));
+    else nav.navigate('Add', { kind, quick: true });
     return;
   }
   if (url === 'hisaab://groups') {
@@ -82,6 +98,29 @@ function routeUrl(url: string | null) {
   if (url === 'hisaab://search' && cur?.name !== 'Search') nav.navigate('Search');
   // PC Manager's notification.
   if (url === 'hisaab://pc' && cur?.name !== 'Pc') nav.navigate('Pc');
+}
+
+type StartState = React.ComponentProps<typeof NavigationContainer>['initialState'];
+
+/**
+ * Opened cold from a notification icon: the screen it asks for is the FIRST screen,
+ * with Activity (or the walkthrough) under it for Back. Routing there after the app
+ * had drawn showed the opening screen, then Activity, then Add sliding up.
+ */
+function startState(url: string | undefined): StartState {
+  if (!url) return undefined;
+  const s = getBook().settings;
+  const base = s.guided ? ('Main' as const) : ('Welcome' as const);
+  const add = /^hisaab:\/\/add\/(expense|income|transfer)/.exec(url);
+  if (add) return { index: 1, routes: [{ name: base }, { name: 'Add', params: { kind: add[1] } }] };
+  if (url === 'hisaab://search') return { index: 1, routes: [{ name: base }, { name: 'Search' }] };
+  if (url === 'hisaab://pc') return { index: 1, routes: [{ name: base }, { name: 'Pc' }] };
+  if (!s.guided) return undefined;
+  if (url === 'hisaab://activity') return { index: 0, routes: [{ name: 'Main', params: { tab: 'activity' } }] };
+  if (url === 'hisaab://groups' && !s.groupsList && s.lastGroup) {
+    return { index: 1, routes: [{ name: 'Main', params: { tab: 'groups' } }, { name: 'Group', params: { gid: s.lastGroup } }] };
+  }
+  return undefined;
 }
 
 function openGroup(gid?: string, name?: string) {
@@ -124,42 +163,103 @@ function readCaptures() {
 // The opening screen stays this long, so the name is seen, then fades.
 const SPLASH_MS = 1300;
 
+// The hop: [time 0..1, value] stops, eased between each pair as the preview showed them.
+const HOP_MS = 820;
+const HOP_WAIT = 120;
+const hopEase = Easing.bezier(0.35, 0, 0.35, 1);
+const HOP = {
+  sx: [[0, 1], [0.16, 1.05], [0.4, 0.97], [0.62, 1.05], [0.78, 0.99], [1, 1]],
+  sy: [[0, 1], [0.16, 0.93], [0.4, 1.04], [0.62, 0.95], [0.78, 1.01], [1, 1]],
+  // In dp, for the 96dp potli: 2.4 of its 24 units up.
+  y: [[0, 0], [0.16, 0], [0.4, -9.6], [0.62, 0], [1, 0]],
+  // The top follows a moment late.
+  top: [[0, 0], [0.3, 0], [0.44, 1.4], [0.64, -1.2], [1, 0]],
+} satisfies Record<string, Array<[number, number]>>;
+
+/** Many small straight steps along the eased curve: the native driver only draws straight ones. */
+function eased(stops: Array<[number, number]>, t: Animated.Value) {
+  const inputRange: number[] = [];
+  const outputRange: number[] = [];
+  for (let i = 0; i <= 60; i++) {
+    const x = i / 60;
+    let k = 0;
+    while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
+    const [x0, v0] = stops[k];
+    const [x1, v1] = stops[k + 1];
+    const p = x1 > x0 ? hopEase((x - x0) / (x1 - x0)) : 1;
+    inputRange.push(x);
+    outputRange.push(v0 + (v1 - v0) * p);
+  }
+  return t.interpolate({ inputRange, outputRange });
+}
+
+/** The potli, once: it hops and lands, squashing from its base, the top a moment behind. */
+function HopLogo() {
+  const t = useRef(new Animated.Value(0)).current;
+  const [anim] = useState(() => ({
+    whole: {
+      transformOrigin: '50% 85.4%',
+      transform: [{ translateY: eased(HOP.y, t) }, { scaleX: eased(HOP.sx, t) }, { scaleY: eased(HOP.sy, t) }],
+    },
+    top: { transform: [{ translateY: eased(HOP.top, t) }] },
+  }));
+  useEffect(() => {
+    let live = true;
+    const run = Animated.timing(t, { toValue: 1, duration: HOP_MS, delay: HOP_WAIT, easing: Easing.linear, useNativeDriver: true });
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((still) => {
+        if (live && !still) run.start();
+      });
+    return () => {
+      live = false;
+      run.stop();
+    };
+  }, [t]);
+  return (
+    <Animated.View style={[sp.logo, anim.whole]}>
+      <Svg width={96} height={96} viewBox="0 0 24 24" style={StyleSheet.absoluteFill}>
+        <Path d={POTLI[0]} fill={C.fg} />
+      </Svg>
+      <Animated.View style={[StyleSheet.absoluteFill, anim.top]}>
+        <Svg width={96} height={96} viewBox="0 0 24 24">
+          <Path d={POTLI[1]} fill={C.fg} />
+        </Svg>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 /**
- * The opening screen: the potli where Android's launch screen drew it (the middle,
- * 96dp, res/drawable/splash_icon.xml), its name under it, and who made it at the
- * foot. The name and the foot rise in; the whole screen fades into the app.
+ * The opening screen, only when opened from the app icon: the potli where Android's
+ * launch screen drew it (the middle, 96dp, res/drawable/splash_icon.xml), so it never
+ * leaves the screen between the two, with its name and who made it. The name stays
+ * still; the potli hops once; the whole screen then fades into the app.
  */
-function Splash({ leaving, onGone, plain }: { leaving?: boolean; onGone?: () => void; plain?: boolean }) {
+function Splash({ leaving, onGone }: { leaving?: boolean; onGone?: () => void }) {
   const insets = useSafeAreaInsets();
   const fade = useRef(new Animated.Value(1)).current;
-  const rise = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!plain) Animated.timing(rise, { toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, [rise, plain]);
   useEffect(() => {
     if (leaving) Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => onGone?.());
   }, [leaving, fade, onGone]);
-  const up = { opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] };
-  // Not yet known to be opened from the icon: the dark window only, no logo to flash.
-  if (plain) return <View style={[StyleSheet.absoluteFill, sp.page]} />;
   return (
     <Animated.View style={[StyleSheet.absoluteFill, sp.page, { opacity: fade }]} pointerEvents={leaving ? 'none' : 'auto'}>
       <View style={sp.mid}>
-        <Logo size={96} />
+        <HopLogo />
       </View>
-      <Animated.View style={[sp.name, up]}>
+      <View style={sp.name}>
         <Text style={sp.nameText} maxFontSizeMultiplier={1.2}>
           Potli
         </Text>
-      </Animated.View>
-      <Animated.View style={[sp.foot, { bottom: insets.bottom + 32 }, up]}>
+      </View>
+      <View style={[sp.foot, { bottom: insets.bottom + 32 }]}>
         <Text style={sp.by} maxFontSizeMultiplier={1.2}>
           made by
         </Text>
         <Text style={sp.who} maxFontSizeMultiplier={1.2}>
           Azan Waseem
         </Text>
-      </Animated.View>
+      </View>
     </Animated.View>
   );
 }
@@ -168,6 +268,7 @@ const sp = StyleSheet.create({
   page: { backgroundColor: C.bg },
   wait: { flex: 1, backgroundColor: C.bg },
   mid: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 96, height: 96 },
   // Under the potli: half its 96 below the middle, then a gap.
   name: { position: 'absolute', top: '50%', left: 0, right: 0, alignItems: 'center', marginTop: 62 },
   nameText: { fontFamily: F.semibold, fontSize: 30, letterSpacing: -0.6, color: C.fg },
@@ -268,36 +369,44 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
 // PC Manager answers the computer from here on, whichever screen is open, or none.
 answerComputer();
 
-export default function App() {
+/** How Android opened the app (MainActivity.getLaunchOptions): a notification's link, or a reminder. */
+type Launch = { url?: string; push?: boolean };
+
+export default function App({ url: startUrl, push }: Launch) {
   const ids = useUid();
   const ready = useReady();
   const [locked, setLocked] = useState(false);
   // Nothing is drawn until it is known whether the app starts locked.
   const [lockKnown, setLockKnown] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
-  // The opening screen, only when Potli is opened from its icon: held for SPLASH_MS,
-  // then fading over the app. Opened from a notification (quick add, a reminder, an
-  // update), the app comes up at once. Until that is known, the window stays plain.
-  const [launch, setLaunch] = useState<'unknown' | 'icon' | 'link'>('unknown');
+  // The opening screen, only when opened from the icon: it stays SPLASH_MS, then fades.
+  // Opened from a notification (quick add, a reminder), there is none: the window is
+  // the plain ground (MainActivity) and the first screen is the one asked for.
+  const fromNote = !!startUrl || !!push;
+  const [launch, setLaunch] = useState<'unknown' | 'icon' | 'link'>(fromNote ? 'link' : 'unknown');
   const [held, setHeld] = useState(true);
-  const [splash, setSplash] = useState(true);
+  const [splash, setSplash] = useState(!fromNote);
+  // The screen a notification asked for, worked out once, when the book is in.
+  const start = useRef<{ state: StartState } | null>(null);
   useEffect(() => {
+    if (fromNote) return;
     let live = true;
-    const url = Linking.getInitialURL().catch(() => null);
-    const pushed = getInitialNotification(getMessaging()).catch(() => null);
-    // Never wait long on either: a slow answer counts as opened from the icon.
-    const late = new Promise<null>((ok) => setTimeout(() => ok(null), 400));
-    Promise.race([Promise.all([url, pushed]), late.then(() => [null, null] as const)]).then(([u, m]) => {
-      if (!live) return;
-      if (u || m) {
-        setLaunch('link');
-        setSplash(false);
-      } else setLaunch('icon');
-    });
+    // A quick-add button or the notification itself: known at once, from the intent.
+    Linking.getInitialURL()
+      .catch(() => null)
+      .then((u) => {
+        if (live) setLaunch((l) => (l === 'link' ? l : u ? 'link' : 'icon'));
+      });
+    // A group reminder tapped in the shade: Firebase can take a moment to say so.
+    getInitialNotification(getMessaging())
+      .then((m) => {
+        if (live && m) setLaunch('link');
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [fromNote]);
   useEffect(() => {
     if (launch !== 'icon') return;
     const t = setTimeout(() => setHeld(false), SPLASH_MS);
@@ -381,7 +490,8 @@ export default function App() {
     }
     Linking.getInitialURL()
       .then((url) => {
-        if (!url) return;
+        // Already the first screen (startState): routing it again would slide in a copy.
+        if (!url || (url === startUrl && start.current?.state)) return;
         if (getBook().settings.lock) pendingUrl.current = url;
         else routeUrl(url);
       })
@@ -406,7 +516,11 @@ export default function App() {
           <View style={sp.wait} />
         ) : (
           <Guard>
-            <NavigationContainer ref={nav} theme={theme} onReady={onReady}>
+            <NavigationContainer
+              ref={nav}
+              theme={theme}
+              onReady={onReady}
+              initialState={(start.current ??= { state: startState(startUrl) }).state}>
               <Nav.Navigator
                 // A new install starts on the walkthrough.
                 initialRouteName={getBook().settings.guided ? 'Main' : 'Welcome'}
@@ -418,7 +532,11 @@ export default function App() {
                   freezeOnBlur: true,
                 }}>
                 <Nav.Screen name="Main" component={Main} options={{ animation: 'fade' }} />
-                <Nav.Screen name="Add" component={Add} options={{ animation: 'slide_from_bottom' }} />
+                <Nav.Screen
+                  name="Add"
+                  component={Add}
+                  options={({ route }) => ({ animation: route.params?.quick ? 'none' : 'slide_from_bottom' })}
+                />
                 <Nav.Screen name="Cat" component={Cat} />
                 <Nav.Screen name="Account" component={Account} />
                 <Nav.Screen name="AccountEdit" component={AccountEdit} options={{ animation: 'slide_from_bottom' }} />
@@ -454,7 +572,7 @@ export default function App() {
             ) : null}
             {Native?.version ? (
               <WhatsNew
-                open={news && !locked && !(splash && launch !== 'link')}
+                open={news && !locked && !splash}
                 version={Native.version}
                 onClose={() => {
                   setNews(false);
@@ -466,8 +584,11 @@ export default function App() {
           </Guard>
         )}
         {/* One opening screen over everything, from the first frame until it has faded. */}
-        {splash && launch !== 'link' ? (
-          <Splash leaving={!held && ready && lockKnown} onGone={splashGone} plain={launch === 'unknown'} />
+        {splash ? (
+          <Splash
+            leaving={ready && lockKnown && (launch === 'link' || (launch === 'icon' && !held))}
+            onGone={splashGone}
+          />
         ) : null}
       </UidContext.Provider>
     </SafeAreaProvider>
