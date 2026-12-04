@@ -5,7 +5,7 @@
 <p align="center">Track your money and split costs with friends.</p>
 
 <p align="center">
-  <img src="docs/poster.png" width="540" alt="Potli on three phones: a group's balances, a new entry, and a month of entries">
+  <img src="docs/poster.png" width="540" alt="Potli tracks your money automatically: a month of entries, a group, and a new entry">
 </p>
 
 ## Get Potli
