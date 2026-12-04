@@ -1,0 +1,16 @@
+{
+  "name": "potli-mcp",
+  "version": "0.1.0",
+  "description": "Ask Claude about your Potli money: an MCP server that talks to PC Manager on your phone.",
+  "private": true,
+  "type": "module",
+  "bin": { "potli-mcp": "index.js" },
+  "main": "index.js",
+  "files": ["index.js", "phone.js", "potli.js", "README.md"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "3.25.76"
+  }
+}

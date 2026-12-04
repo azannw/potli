@@ -39,8 +39,12 @@ Play Protect warns about apps that are not from the Play Store, more so when the
 - Use Potli on your computer over Wi-Fi.
 - Lock the app and hide your amounts.
 
+## Ask Claude
+
+Connect Potli to Claude Desktop or Claude Code with the MCP server in [`mcp/`](mcp/README.md). Then ask, for example, "How much did I spend on food this month?" or "Add 450, Careem, from NayaPay." Claude reads and changes your entries through PC Manager, over your Wi-Fi.
+
 ## Your data
 
-Your own money and places stay on your phone. 
+Your own money and places stay on your phone. If you use Ask Claude, what Claude reads is sent to Claude. 
 
 
