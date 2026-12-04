@@ -948,7 +948,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       <Nav left={{ icon: 'x', a11y: 'Close', onPress: cancel }} title={editing ? 'Edit entry' : 'New entry'} right={navRight} />
       <Segments items={KINDS} value={kind} onChange={switchKind} disabled={kindLocked} />
       {/* The amount stays put under the kinds; only the rows below it scroll. */}
-      <AmountLine expr={expr} tint={tint} onPress={closeKeyboard} caret={!typing} />
+      <AmountLine expr={expr} tint={tint} onPress={closeKeyboard} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
         {/* Everything sits on top of the keys, so no gap opens between the form and them. */}
         <ScrollView

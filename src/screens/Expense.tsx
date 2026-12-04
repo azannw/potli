@@ -151,7 +151,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
         sub={group?.name}
         right={id ? [{ icon: 'trash' as const, a11y: 'Delete expense', onPress: remove }] : []}
       />
-      <AmountLine expr={expr} tint={C.expense} onPress={() => Keyboard.dismiss()} caret={!typing} />
+      <AmountLine expr={expr} tint={C.expense} onPress={() => Keyboard.dismiss()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 14 }}>
           {/* As on your own entries: the note is the last line of the box, and the name in the list. */}
