@@ -49,7 +49,8 @@ function SwipeDelete({ children, onDelete }: { children: React.ReactNode; onDele
   const gone = () => Animated.timing(x, { toValue: -width, duration: 180, useNativeDriver: true }).start(() => del.current());
   const pr = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      // Only a swipe to the left, or one that closes it: a swipe to the right goes back to Balances.
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8 && (g.dx < 0 || open.current),
       onPanResponderMove: (_, g) => x.setValue(Math.min(0, (open.current ? -ACTION : 0) + g.dx)),
       onPanResponderRelease: (_, g) => {
         const at = (open.current ? -ACTION : 0) + g.dx;
@@ -82,6 +83,36 @@ export default function Group({ navigation, route }: Props<'Group'>) {
   // Searching the payments: null when the search bar is closed.
   const [q, setQ] = useState<string | null>(null);
   const searching = q !== null;
+  // Swipe left for Payments, right for Balances: the page follows the finger and the
+  // other one slides in, as Activity does for months.
+  const page = useRef(new Animated.Value(0)).current;
+  const swipeState = useRef({ tab, searching, width: 0 });
+  swipeState.current = { tab, searching, width: swipeState.current.width };
+  const pageBack = () => Animated.spring(page, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 18 }).start();
+  const pageSwipe = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        !swipeState.current.searching && Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderMove: (_, g) => {
+        // Only towards the other tab; the far edge gives a little and no more.
+        const toward = swipeState.current.tab === 'balances' ? g.dx < 0 : g.dx > 0;
+        page.setValue(toward ? g.dx : g.dx * 0.15);
+      },
+      onPanResponderRelease: (_, g) => {
+        const s = swipeState.current;
+        const go = s.tab === 'balances' ? g.dx < -70 || g.vx < -0.6 : g.dx > 70 || g.vx > 0.6;
+        if (!go) return pageBack();
+        const dir = s.tab === 'balances' ? 1 : -1;
+        const w = s.width || 400;
+        Animated.timing(page, { toValue: -dir * w, duration: 150, useNativeDriver: true }).start(() => {
+          setTab(s.tab === 'balances' ? 'expenses' : 'balances');
+          page.setValue(dir * w * 0.35);
+          Animated.spring(page, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
+        });
+      },
+      onPanResponderTerminate: pageBack,
+    }),
+  ).current;
   // 0 closed, 1 open: the search icon grows to the left into a bar over the group's name.
   const opening = useRef(new Animated.Value(0)).current;
   const { width: screenW } = useWindowDimensions();
@@ -396,7 +427,12 @@ export default function Group({ navigation, route }: Props<'Group'>) {
           onChange={setTab}
         />
       </Animated.View>
-      <View style={{ flex: 1 }}>{tab === 'balances' ? balancesView : expensesView}</View>
+      <View
+        style={{ flex: 1, overflow: 'hidden' }}
+        onLayout={(e) => (swipeState.current.width = e.nativeEvent.layout.width)}
+        {...pageSwipe.panHandlers}>
+        <Animated.View style={{ flex: 1, transform: [{ translateX: page }] }}>{tab === 'balances' ? balancesView : expensesView}</Animated.View>
+      </View>
       <Fab onPress={() => navigation.navigate('Expense', { gid })} a11y="Add a group expense" bottom={16} />
     </Screen>
   );

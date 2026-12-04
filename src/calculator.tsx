@@ -117,8 +117,25 @@ export function CalcKeys({
  * lines only its end, where the typing is, stays in view. The line under it takes
  * the colour of what is being added.
  */
-export function AmountLine({ expr, tint, onPress }: { expr: string; tint: string; onPress?: () => void }) {
+/**
+ * The blinking line where the next key goes, as in any box you type in. Solid while
+ * keys are pressed, then it blinks. Only while the app's own keys are showing.
+ */
+function useBlink(on: boolean, expr: string) {
+  const [lit, setLit] = useState(true);
+  useEffect(() => {
+    setLit(true);
+    if (!on) return;
+    const t = setInterval(() => setLit((v) => !v), 530);
+    return () => clearInterval(t);
+  }, [on, expr]);
+  return on && lit;
+}
+
+export function AmountLine({ expr, tint, onPress, caret = false }: { expr: string; tint: string; onPress?: () => void; caret?: boolean }) {
   const win = useWindowDimensions();
+  const lit = useBlink(caret, expr);
+  const bar = caret ? <Text style={[k.caret, { color: lit ? tint : 'transparent' }]}>|</Text> : null;
   const amount = evalExpr(expr) ?? 0;
   const size = expr.length > 22 ? 20 : expr.length > 16 ? 22 : expr.length > 10 ? 25 : 28;
   const full = showExpr(expr);
@@ -136,6 +153,8 @@ export function AmountLine({ expr, tint, onPress }: { expr: string; tint: string
           style={[k.figures, { fontSize: size, lineHeight: Math.round(size * 1.22), color: expr ? C.fg : C.fg3 }]}
           numberOfLines={3}
           maxFontSizeMultiplier={1.15}>
+          {/* Nothing typed: the line waits in front of the grey 0. */}
+          {!expr ? bar : null}
           {shown.split(/( [+\u2212\u00d7\u00f7] )/).map((part, i) =>
             i % 2 ? (
               <Text key={i} style={k.sign}>
@@ -145,6 +164,7 @@ export function AmountLine({ expr, tint, onPress }: { expr: string; tint: string
               part
             ),
           )}
+          {expr ? bar : null}
         </Text>
         <View style={k.flex} />
         {zero ? (
@@ -314,6 +334,7 @@ const k = StyleSheet.create({
   rs: { fontFamily: F.medium, fontSize: 15, color: C.fg3 },
   figures: { flexShrink: 1, fontFamily: F.regular, letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
   sign: { color: C.fg3 },
+  caret: { fontFamily: F.regular },
   zero: { fontFamily: F.regular, fontSize: 13, color: C.warn },
   total: { fontFamily: F.medium, fontSize: 15, fontVariant: ['tabular-nums'] },
   pad: { paddingHorizontal: PAD + 2, paddingVertical: PAD, gap: GAP, backgroundColor: C.bg },
