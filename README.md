@@ -5,9 +5,7 @@
 <p align="center">Track your money and split costs with friends.</p>
 
 <p align="center">
-  <img src="docs/shots/activity.png" width="250" alt="Activity: a month of entries by day">
-  <img src="docs/shots/new-entry.png" width="250" alt="New entry: notes you used before show as you type">
-  <img src="docs/shots/stats.png" width="250" alt="Stats: spending by category">
+  <img src="docs/poster.png" width="540" alt="Potli on three phones: a group's balances, a new entry, and a month of entries">
 </p>
 
 ## Get Potli
