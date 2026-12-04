@@ -40,7 +40,7 @@ const dm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
  * (blue) and what went out (red) in two columns that line up down the list.
  */
 /** A day's strip. Tapping it adds an entry on that day, as in Money Manager. */
-function DayHead({ date, inn, out, first, onPress }: { date: string; inn: number; out: number; first: boolean; onPress: () => void }) {
+export function DayHead({ date, inn, out, first, onPress }: { date: string; inn: number; out: number; first: boolean; onPress: () => void }) {
   const { f, r } = useFmt();
   const wd = weekday(date);
   const chip = wd === 0 ? C.expense : wd === 6 ? C.income : C.line2;
@@ -79,7 +79,7 @@ function DayHead({ date, inn, out, first, onPress }: { date: string; inn: number
  * copy): it waits on its day, with the dot, until it is added as an entry (tap)
  * or let go (press and hold). It is in no total until it is added.
  */
-function CheckRow({ s, onPress }: { s: Seen; onPress: () => void }) {
+export function CheckRow({ s, onPress }: { s: Seen; onPress: () => void }) {
   const { hide } = useFmt();
   const from = sourceName(s.source);
   const title = s.merchant || from || 'Payment';

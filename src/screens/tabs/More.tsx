@@ -9,6 +9,7 @@ import { buildXlsx } from '../../book/export';
 import { shortDate, sortTxns, today } from '../../book/calc';
 import type { Stack } from '../../nav';
 import { usePc } from '../../pc';
+import { newsFor, WhatsNew } from '../../news';
 
 const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
@@ -56,7 +57,7 @@ const SIZES = [
 export default function More({ navigation }: { navigation: NativeStackNavigationProp<Stack, 'Main'> }) {
   const book = useBook();
   const s = book.settings;
-  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups' | 'capture' | 'text'>(null);
+  const [sheet, setSheet] = useState<null | 'reminder' | 'start' | 'groups' | 'capture' | 'text' | 'news'>(null);
   // Text size lives on the phone, outside the book: it is read before anything else starts.
   const [size, setSize] = useState(1);
   useEffect(() => {
@@ -272,6 +273,9 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
       <Nav root title="More" />
       <ScrollView contentContainerStyle={{ paddingTop: 4, paddingBottom: 32, gap: 14 }}>
         <Box>
+          <Item label="How to use" sub="A guide to every part of Potli" strong chevron onPress={() => navigation.navigate('Guide')} />
+        </Box>
+        <Box>
           <Item label="Categories" strong chevron onPress={() => navigation.navigate('Categories')} />
           <Item label="Budget" strong chevron onPress={() => navigation.navigate('Budget')} />
           <Item label="Repeating and favourites" strong chevron onPress={() => navigation.navigate('Repeats')} />
@@ -346,6 +350,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         </T>
         <Box>
           <Item label="Check for updates" value={checking ? 'Checking…' : Native?.version} onPress={checkUpdates} />
+          {newsFor(Native?.version) ? <Item label="What's new" chevron onPress={() => setSheet('news')} /> : null}
           <Item label="About" chevron onPress={() => navigation.navigate('About')} />
         </Box>
         <T v="label" style={{ textAlign: 'center' }}>
@@ -353,6 +358,7 @@ export default function More({ navigation }: { navigation: NativeStackNavigation
         </T>
       </ScrollView>
 
+      {Native?.version ? <WhatsNew open={sheet === 'news'} version={Native.version} onClose={() => setSheet(null)} /> : null}
       <Sheet open={sheet === 'reminder'} onClose={() => setSheet(null)} title="Daily reminder">
         <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 6, lineHeight: 18 }}>
           Only on days you have added nothing.

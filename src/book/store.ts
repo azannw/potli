@@ -2,7 +2,7 @@
 // written through the native module: temp file, flush, rename. Nothing here
 // goes to Firebase. Every change updates the screens, the file and the
 // quick-add notification.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import {
   ACCOUNT_GROUPS,
@@ -19,7 +19,7 @@ import {
   type Txn,
 } from './model';
 import { daysIn, dueRepeats, today } from './calc';
-import { applyCaptures, cleanLearned, cleanSeen, learnFrom, parseQueue, type Seen } from './capture';
+import { applyCaptures, cleanLearned, cleanSeen, learnFrom, parseQueue, type CaptureDraft, type Seen } from './capture';
 import { importMm, type MmData } from './mm';
 
 export interface NativeApi {
@@ -102,8 +102,16 @@ export const getBook = () => book;
 export const isReady = () => ready;
 
 /** The whole book; screens derive what they need with useMemo. */
+/**
+ * A made-up book that parts of the app draw from instead of yours: the pictures in
+ * the walkthrough and How to use are the real rows and keys, filled from it.
+ */
+export const DemoBook = createContext<Book | null>(null);
+
 export function useBook(): Book {
-  return useSyncExternalStore(subscribe, getBook);
+  const demo = useContext(DemoBook);
+  const real = useSyncExternalStore(subscribe, getBook);
+  return demo ?? real;
 }
 
 /**
@@ -112,7 +120,9 @@ export function useBook(): Book {
  * `pick` must return a stored value (a field, an array from the book), never a new object.
  */
 export function useBookValue<T>(pick: (b: Book) => T): T {
-  return useSyncExternalStore(subscribe, () => pick(book));
+  const demo = useContext(DemoBook);
+  const real = useSyncExternalStore(subscribe, () => pick(book));
+  return demo ? pick(demo) : real;
 }
 
 export function useReady(): boolean {
@@ -272,6 +282,8 @@ export function cleanBook(raw: any): Book | null {
     ...(rs.captureManual === true ? { captureManual: true } : {}),
     ...(rs.atmToCash === true ? { atmToCash: true } : {}),
     ...(rs.place === true ? { place: true } : {}),
+    ...(rs.guided === true ? { guided: true } : {}),
+    ...(typeof rs.newsSeen === 'string' && /^\d+\.\d+\.\d+$/.test(rs.newsSeen) ? { newsSeen: rs.newsSeen } : {}),
   };
   const captureAccounts = cleanLearned(rs.captureAccounts, 64);
   if (captureAccounts) settings.captureAccounts = captureAccounts;
@@ -568,7 +580,7 @@ export function resolveCapture(id: string, t: Txn) {
   if (!seen) return;
   commit({
     ...book,
-    captures: setCapture(book.captures, id, { state: 'added', txn: t.id }),
+    captures: setCapture(book.captures, id, { state: 'added', txn: t.id, draft: undefined }),
     settings: learnFrom(book.settings, seen, t),
     txns: book.txns.map((x) => (x.id === t.id ? { ...x, auto: id } : x)),
   });
@@ -582,6 +594,11 @@ export async function importMoneyManager(data: MmData) {
     await saveNow();
   }
   return out;
+}
+
+/** Left with Back while in To check: what was typed stays with it (none: it is forgotten). */
+export function keepCaptureDraft(id: string, draft: CaptureDraft | undefined) {
+  commit({ ...book, captures: setCapture(book.captures, id, { draft }) });
 }
 
 /** Not money, or not yours: it leaves the check list (and still stops its twin). */

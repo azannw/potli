@@ -49,7 +49,8 @@ export default function Check({ navigation }: Props<'Check'>) {
               }}
               pressed={{ backgroundColor: C.s1 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: 2 }}>
-                <T lines={1}>{s.merchant ?? from ?? 'Payment'}</T>
+                {/* A note typed for it and kept with Back shows first. */}
+                <T lines={1}>{s.draft?.note || s.merchant || from || 'Payment'}</T>
                 <T v="sub" lines={1}>
                   {meta}
                 </T>

@@ -25,6 +25,7 @@ import {
   addTxn,
   deleteSaved,
   deleteTxn,
+  keepCaptureDraft,
   markOpened,
   Native,
   resolveCapture,
@@ -38,14 +39,14 @@ import type { Category, Draft, Every, Kind, Place, Txn } from '../book/model';
 import { EVERY } from '../book/model';
 import { atTime, balances, everyLabel, nextOf, periodAt, rankCats, shortDate, today } from '../book/calc';
 import { DateSheet, DateTimeRow, namesOf, NoteRow, parseTyped, PeopleRows, useFmt } from '../parts';
-import { computeSplit, plain } from '../money';
-import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntryState, useGroups } from '../data';
+import { balances as groupBalances, computeSplit, firstName, plain, settleUp } from '../money';
+import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntries, useEntryState, useGroups } from '../data';
 import type { Props } from '../nav';
 import { fromHistory, guessCat, resolveAccount } from '../book/capture';
 import { noteHints, noteIndex } from '../book/notes';
 
-import { dividesByZero, evalExpr, hasOp, pressKey, showExpr } from '../book/keypad';
-import { CalcKeys } from '../calculator';
+import { evalExpr, pressKey, toKeys } from '../book/keypad';
+import { AmountLine, CalcKeys, FullCalc } from '../calculator';
 
 const toExpr = (paisa: number) => plain(paisa).replace(/,/g, '');
 
@@ -59,6 +60,17 @@ interface SplitState {
 }
 
 let lastGroup: string | null = null;
+
+/** Money a friend sent back for a split: a payment to you in their group, not income. */
+interface Payback {
+  gid: string;
+  /** The member who paid you back. */
+  from: string;
+  /** You, in that group. */
+  me: string;
+  group: string;
+  name: string;
+}
 
 // ---------------------------------------------------------------- screen
 
@@ -112,7 +124,9 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const origin = fromCap ?? (existing?.auto ? book.captures?.find((s) => s.id === existing.auto) : undefined);
   // Money between two accounts of yours ("Between your accounts?"): it opens as a transfer.
   const capMove = fromCap?.why === 'transfer' || !!fromCap?.other;
-  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? (capMove ? 'transfer' : fromCap?.kind) ?? params.kind ?? 'expense';
+  // What was typed for this alert before, and left with Back: it opens as it was left.
+  const dr = fromCap?.state === 'check' ? fromCap.draft : undefined;
+  const startKind: Kind = existing?.kind ?? saved?.t.kind ?? dr?.kind ?? (capMove ? 'transfer' : fromCap?.kind) ?? params.kind ?? 'expense';
   const start = defaultsFor(startKind);
   const guessed = fromCap && startKind !== 'transfer' ? guessCat(book, { ...fromCap, kind: startKind }) : undefined;
   const capCat = validCat(guessed, startKind) ? guessed : undefined;
@@ -124,19 +138,27 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   const [kind, setKind] = useState<Kind>(startKind);
   const [expr, setExpr] = useState(
-    existing ? toExpr(existing.amount) : saved ? toExpr(saved.t.amount) : fromCap?.amount ? toExpr(fromCap.amount) : '',
+    existing ? toExpr(existing.amount) : saved ? toExpr(saved.t.amount) : dr?.expr !== undefined ? dr.expr : fromCap?.amount ? toExpr(fromCap.amount) : '',
   );
-  const [note, setNote] = useState(existing?.note ?? saved?.t.note ?? (fromCap ? fromHistory(book, fromCap)?.note ?? fromCap.merchant : undefined) ?? '');
+  const [note, setNote] = useState(
+    existing?.note ?? saved?.t.note ?? dr?.note ?? (fromCap ? fromHistory(book, fromCap)?.note ?? fromCap.merchant : undefined) ?? '',
+  );
+  const drCat = dr && validCat(dr.cat, startKind) ? dr.cat : undefined;
   const savedCat = saved && validCat(saved.t.cat, startKind) ? saved.t.cat : undefined;
   const savedAccount = saved && valid(saved.t.account) ? saved.t.account : undefined;
   const savedTo = saved && valid(saved.t.to) && saved.t.to !== (savedAccount ?? start.account) ? saved.t.to : undefined;
   // An entry being edited keeps exactly what it has, even no category.
-  const [cat, setCat] = useState<string | undefined>(existing ? existing.cat : savedCat ?? capCat ?? start.cat);
-  const [account, setAccount] = useState<string>(existing?.account ?? savedAccount ?? (valid(capFrom) ? capFrom! : start.account));
-  const [to, setTo] = useState<string | undefined>(
-    existing ? existing.to : savedTo ?? (valid(capTo) && capTo !== (valid(capFrom) ? capFrom : start.account) ? capTo : start.to),
+  const [cat, setCat] = useState<string | undefined>(existing ? existing.cat : savedCat ?? drCat ?? capCat ?? start.cat);
+  const [account, setAccount] = useState<string>(
+    existing?.account ?? savedAccount ?? (dr && valid(dr.account) ? dr.account! : valid(capFrom) ? capFrom! : start.account),
   );
-  const [date, setDate] = useState(existing?.date ?? params.date ?? fromCap?.date ?? now);
+  const [to, setTo] = useState<string | undefined>(
+    existing
+      ? existing.to
+      : savedTo ??
+          (dr && valid(dr.to) ? dr.to : valid(capTo) && capTo !== (valid(capFrom) ? capFrom : start.account) ? capTo : start.to),
+  );
+  const [date, setDate] = useState(existing?.date ?? params.date ?? dr?.date ?? fromCap?.date ?? now);
   const [pickedTime, setPickedTime] = useState<[number, number] | null>(null);
 
   // Opening an entry the phone recorded is seeing it: its dot goes.
@@ -148,7 +170,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   // Paid with money kept from earlier months: spending, but not this month's.
   const [fromSavings, setFromSavings] = useState(!!existing?.savings);
   // Longer words and a photo: kept with the entry, shown only here, never in the lists.
-  const [desc, setDesc] = useState(existing?.desc ?? '');
+  const [desc, setDesc] = useState(existing?.desc ?? dr?.desc ?? '');
   const [photo, setPhoto] = useState<string | undefined>(existing?.photo);
   const [photoBig, setPhotoBig] = useState(false);
   // What the form opened with: empty, or an alert's (or a saved entry's) amount and name.
@@ -188,7 +210,9 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const openMap = (p: Place) =>
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`).catch(() => {});
   const [split, setSplit] = useState<SplitState | null>(null);
-  const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved' | 'photo'>(null);
+  const [payback, setPayback] = useState<Payback | null>(null);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [sheet, setSheet] = useState<null | 'cat' | 'from' | 'to' | 'date' | 'repeat' | 'saved' | 'photo' | 'payback'>(null);
   const formRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // While the description is typed, its last line stays in view above the keyboard.
   const descing = useRef(false);
@@ -233,15 +257,14 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [splitLoaded, setSplitLoaded] = useState(!linked);
   // True only after "Don't split": the one way a saved split is taken out of its group.
   const [unsplit, setUnsplit] = useState(false);
-  // The sum as shown: past three lines only its end, where the typing is, stays in view.
-  const exprSize = expr.length > 22 ? 20 : expr.length > 16 ? 22 : expr.length > 10 ? 25 : 28;
-  const exprFull = showExpr(expr);
-  // About how many characters fit in three lines on this screen at this text size.
   const win = useWindowDimensions();
-  const keep = Math.max(20, Math.floor((win.width - 72) / (exprSize * 0.6 * Math.min(win.fontScale, 1.15))) * 3 - 2);
-  const exprShown = exprFull.length > keep ? `\u2026${exprFull.slice(-(keep - 1))}` : exprFull;
   const saving = useRef(false);
-  const dirtyRef = useRef(false);
+  // Says whether Back may go now (true), or must ask first (false). Set on every render.
+  const leaveRef = useRef<() => boolean>(() => true);
+  // Deleted, or discarded: nothing to keep on the way out.
+  const goneRef = useRef(false);
+  // The split was changed in its editor (Done or Don't split).
+  const splitTouched = useRef(false);
 
   // Editing a split: start from the group's copy of the expense.
   useEffect(() => {
@@ -259,7 +282,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   useEffect(() => {
     return navigation.addListener('beforeRemove', (e) => {
-      if (!dirtyRef.current) return;
+      if (leaveRef.current()) return;
       e.preventDefault();
       Alert.alert('Discard this entry?', 'What you typed is not saved.', [
         { text: 'Keep editing', style: 'cancel' },
@@ -267,7 +290,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           text: 'Discard',
           style: 'destructive',
           onPress: () => {
-            dirtyRef.current = false;
+            goneRef.current = true;
             navigation.dispatch(e.data.action);
           },
         },
@@ -292,7 +315,6 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   }, []);
 
   const amount = evalExpr(expr) ?? 0;
-  const isSum = hasOp(expr);
 
   // ---- split maths
   const me = splitGroup?.members.find((m) => m.uid === uid);
@@ -326,6 +348,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       if (kind === 'transfer') setAccount(d.account);
     }
     if (k !== 'expense') setSplit(null);
+    if (k !== 'income') setPayback(null);
   };
 
   const draft = (): Draft => ({
@@ -379,6 +402,16 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     } else if (linked) {
       base.split = { ...linked, share: Math.min(linked.share, amount) };
     }
+    // Paid back by a friend: saved in their group as a payment to you, and here it fills
+    // the account without counting as income (as a payment saved on the group's screen does).
+    if (kind === 'income' && payback) {
+      const eid = saveEntry(payback.gid, { type: 'payment', amount, from: payback.from, to: payback.me, note: note.trim(), date });
+      base.adjust = true;
+      base.pay = { gid: payback.gid, eid, group: payback.group };
+      delete base.cat;
+      if (!base.note) base.note = `${firstName(payback.name)} paid back, ${payback.group}`;
+      lastGroup = payback.gid;
+    }
     if (existing?.pay && (existing.amount !== amount || existing.date !== date)) {
       patchEntry(existing.pay.gid, existing.pay.eid, { amount, date });
     }
@@ -389,6 +422,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       if (!base.place) delete next.place;
       if (!base.desc) delete next.desc;
       if (!base.photo) delete next.photo;
+      if (base.pay && !existing.pay) delete next.cat;
       // A photo taken out or swapped: the old file goes.
       if (existing.photo && existing.photo !== photo) Native?.deletePhoto?.(existing.photo);
       if (next.kind === 'transfer') delete next.cat;
@@ -407,7 +441,6 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const save = () => {
     if (!commit()) return;
     savedRef.current = true;
-    dirtyRef.current = false;
     navigation.goBack();
     // Saved into a month other than this one: say where it went.
     const p = periodAt(date, book.settings.monthStart);
@@ -429,7 +462,33 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     to !== opened.to ||
     cat !== opened.cat ||
     date !== opened.date;
-  dirtyRef.current = !editing && hasInput && changed;
+  // Back keeps what was typed. An entry being edited is saved, with Undo; an alert in
+  // To check stays there with it, for when it is opened again. Only a new entry asks.
+  const editedMore =
+    !!existing &&
+    (!!pickedTime || fromSavings !== !!existing.savings || !!place !== !!existing.place || unsplit || splitTouched.current || !!payback);
+  leaveRef.current = () => {
+    if (savedRef.current || goneRef.current) return true;
+    if (existing) {
+      if (!changed && !editedMore) return true;
+      if (!canSave) return false;
+      const before = existing;
+      if (!commit()) return true;
+      savedRef.current = true;
+      // Undo puts it back as it was: only for an entry that touches no group.
+      const undoable = !before.split && !before.pay && !split && !payback && before.photo === photo;
+      toast('Saved', undoable ? { label: 'Undo', onPress: () => updateTxn(before) } : undefined);
+      return true;
+    }
+    if (fromCap && fromCap.state === 'check') {
+      if (changed) {
+        keepCaptureDraft(fromCap.id, { kind, expr, note: note.trim(), desc: desc.trim(), cat, account, to, date });
+        toast('Kept in To check');
+      }
+      return true;
+    }
+    return !(hasInput && changed);
+  };
   const cancel = () => navigation.goBack();
 
   const saveAndNext = () => {
@@ -447,6 +506,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   const remove = () => {
     if (!existing) return;
+    const leave = () => {
+      goneRef.current = true;
+      navigation.goBack();
+    };
     if (existing.pay) {
       const pay = existing.pay;
       Alert.alert('Delete this entry?', `The payment in ${pay.group} is deleted too.`, [
@@ -457,7 +520,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           onPress: () => {
             removeEntry(pay.gid, pay.eid);
             deleteTxn(existing.id);
-            navigation.goBack();
+            leave();
           },
         },
       ]);
@@ -472,14 +535,14 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           onPress: () => {
             removeEntry(existing.split!.gid, existing.split!.eid);
             deleteTxn(existing.id);
-            navigation.goBack();
+            leave();
           },
         },
       ]);
       return;
     }
     const gone = deleteTxn(existing.id);
-    navigation.goBack();
+    leave();
     if (gone) toast('Entry deleted', { label: 'Undo', onPress: () => restoreTxn(gone) });
   };
 
@@ -519,10 +582,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     Keyboard.dismiss();
     setTyping(false);
   };
-  const amountText = amount < 0 ? `−${plain(amount)}` : plain(amount);
   // The kind's colour, as in Money Manager: its box, the line under the amount and the Save key. A transfer stays white.
   const tint = kind === 'expense' ? C.expense : kind === 'income' ? C.income : C.fg;
-  const zero = dividesByZero(expr);
   const catValue = existing?.adjust ? 'Adjustment' : cat ? names.cat(cat) : 'Choose';
   const catKind = kind === 'income' ? 'income' : 'expense';
   const allCats = ranked(catKind);
@@ -566,6 +627,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   ) : null;
 
   const showSplit = kind === 'expense' && !existing?.pay;
+  // Income from someone in a group, paying back their part of a split.
+  const showPayback = kind === 'income' && !existing?.pay && !existing?.adjust && !!uid && groups.length > 0;
   // An entry being edited shows Repeat only if it already repeats: editing cannot start one.
   const showRepeat = !editing || !!rule;
   // A photo from the camera or the gallery; a new one replaces one taken here.
@@ -597,6 +660,17 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           onPress={openSplit}
         />
       ) : null}
+      {showPayback ? (
+        <Opt
+          fill
+          name="Paid back"
+          icon={(c) => <Icon name="people" size={19} color={c} />}
+          label={payback ? `${firstName(payback.name)} paid back` : undefined}
+          a11y={payback ? `Paid back by ${payback.name} in ${payback.group}` : 'Paid back by someone in a group'}
+          on={!!payback}
+          onPress={() => setSheet('payback')}
+        />
+      ) : null}
       {showRepeat ? (
         <Opt
           fill
@@ -605,7 +679,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           label={rule ? everyLabel(rule.every) : every ? everyLabel(every) : undefined}
           a11y={rule ? `Repeats ${everyLabel(rule.every)}` : every ? `Repeats ${everyLabel(every)}` : 'Repeat'}
           on={!!rule || !!every}
-          disabled={!rule && !!split}
+          disabled={!rule && (!!split || !!payback)}
           onPress={() => setSheet('repeat')}
         />
       ) : null}
@@ -628,6 +702,11 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
           Your share Rs {f(myShare)}
           {amount - myShare > 0 ? ` · you get back Rs ${f(amount - myShare)}` : ''}
+        </T>
+      ) : null}
+      {kind === 'income' && payback ? (
+        <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 12, color: C.fg2, lineHeight: 19 }}>
+          Not counted as income. Also saved in {payback.group} as {firstName(payback.name)} paying you.
         </T>
       ) : null}
       {amount < 0 ? (
@@ -804,14 +883,39 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         </ScrollView>
       </Sheet>
 
+      {showPayback ? (
+        <PaybackSheet
+          open={sheet === 'payback'}
+          onClose={() => setSheet(null)}
+          groups={groups}
+          uid={uid}
+          value={payback}
+          hint={fromCap?.merchant ?? note}
+          onPick={(p) => {
+            setPayback(p);
+            setEvery(null);
+            setSheet(null);
+          }}
+          onClear={() => {
+            setPayback(null);
+            setSheet(null);
+          }}
+        />
+      ) : null}
       <SplitEditor
         open={splitOpen}
-        onClose={() => setSplitOpen(false)}
+        onClose={() => {
+          splitTouched.current = true;
+          setSplitOpen(false);
+        }}
         onCancel={() => {
           setSplit(splitBefore.current);
           setSplitOpen(false);
         }}
-        onUnsplit={() => setUnsplit(true)}
+        onUnsplit={() => {
+          splitTouched.current = true;
+          setUnsplit(true);
+        }}
         groups={groups}
         split={split}
         setSplit={setSplit}
@@ -831,60 +935,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       <Nav left={{ icon: 'x', a11y: 'Close', onPress: cancel }} title={editing ? 'Edit entry' : 'New entry'} right={navRight} />
       <Segments items={KINDS} value={kind} onChange={switchKind} disabled={kindLocked} />
       {/* The amount stays put under the kinds; only the rows below it scroll. */}
-      <Pressable
-        onPress={closeKeyboard}
-        accessibilityLabel={`Amount ${showExpr(expr)} rupees`}
-        style={{
-          marginHorizontal: 16,
-          marginBottom: 12,
-          paddingTop: 6,
-          paddingBottom: 8,
-          minHeight: 50,
-          justifyContent: 'flex-end',
-          // The line under the amount takes the kind's colour, as the field being typed.
-          borderBottomWidth: 1.5,
-          borderBottomColor: tint,
-        }}>
-        {/* From the left: Rs, the figures light and white with the signs in grey, and
-            the total on the right only once there is a sum to work out. */}
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-          <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.fg3 }} maxFontSizeMultiplier={1.2}>
-            Rs
-          </Text>
-          <Text
-            style={{
-              flexShrink: 1,
-              fontFamily: F.regular,
-              fontSize: exprSize,
-              lineHeight: Math.round(exprSize * 1.22),
-              letterSpacing: -0.2,
-              color: expr ? C.fg : C.fg3,
-              fontVariant: ['tabular-nums'],
-            }}
-            numberOfLines={3}
-            maxFontSizeMultiplier={1.15}>
-            {exprShown.split(/( [+\u2212\u00d7\u00f7] )/).map((part, i) =>
-              i % 2 ? (
-                <Text key={i} style={{ color: C.fg3 }}>
-                  {part}
-                </Text>
-              ) : (
-                part
-              ),
-            )}
-          </Text>
-          <View style={{ flex: 1 }} />
-          {zero ? (
-            <Text style={{ fontFamily: F.regular, fontSize: 13, color: C.warn }} maxFontSizeMultiplier={1.15}>
-              Cannot divide by 0
-            </Text>
-          ) : isSum && amount !== 0 ? (
-            <Text style={{ fontFamily: F.medium, fontSize: 15, color: tint, fontVariant: ['tabular-nums'] }} maxFontSizeMultiplier={1.15}>
-              = {amountText}
-            </Text>
-          ) : null}
-        </View>
-      </Pressable>
+      <AmountLine expr={expr} tint={tint} onPress={closeKeyboard} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
         {/* Everything sits on top of the keys, so no gap opens between the form and them. */}
         <ScrollView
@@ -906,8 +957,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             <DateTimeRow date={date} ms={timeMs} onDate={() => setSheet('date')} onTime={chooseTime} />
             {kind === 'transfer' ? (
               <Item label="From" value={names.account(account)} chevron onPress={() => setSheet('from')} />
-            ) : existing?.adjust ? (
-              <Item label="Type" value="Adjustment" />
+            ) : existing?.adjust || payback ? (
+              <Item label="Type" value={payback || existing?.pay ? 'Paid back' : 'Adjustment'} />
             ) : (
               <Item label="Category" value={catValue} chevron onPress={() => setSheet('cat')} />
             )}
@@ -1002,6 +1053,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
           off it, so the screen does not jump when the note gets or loses focus. */}
       <CalcKeys
         onKey={(k) => setExpr((e) => pressKey(e, k))}
+        onCalc={() => setCalcOpen(true)}
         onDone={save}
         onDoneLong={editing ? undefined : saveAndNext}
         doneLabel="Save"
@@ -1011,6 +1063,16 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       />
       <View style={{ height: insets.bottom, backgroundColor: C.bg }} />
       {sheets}
+      <FullCalc
+        open={calcOpen}
+        start={expr}
+        color={tint}
+        onClose={() => setCalcOpen(false)}
+        onUse={(v) => {
+          setExpr(toKeys(v));
+          setCalcOpen(false);
+        }}
+      />
       <Sheet open={sheet === 'photo'} onClose={() => setSheet(null)} title={photo ? 'Change the photo' : 'Add a photo'}>
         <Choices
           items={[
@@ -1056,7 +1118,7 @@ const ds = {
  * Manager: the chosen one is outlined and written in its colour, red, blue or
  * white, the same colour as the line under the amount and the Save key.
  */
-function Segments({
+export function Segments({
   items,
   value,
   onChange,
@@ -1100,7 +1162,7 @@ function Segments({
  * Date, Split, Repeat, From savings. Off: a square icon key. On: white, and it
  * says what it is set to (the group, Monthly). `wide` is the date: always its words.
  */
-function Opt({
+export function Opt({
   icon,
   label,
   name,
@@ -1155,6 +1217,104 @@ function Opt({
         </T>
       ) : null}
     </Tap>
+  );
+}
+
+// ---------------------------------------------------------------- paid back
+
+/**
+ * Who sent this money: someone in a group paying back their part. Shows what each
+ * person owes you there, the one whose name is on the alert first.
+ */
+function PaybackSheet({
+  open,
+  onClose,
+  groups,
+  uid,
+  value,
+  hint,
+  onPick,
+  onClear,
+}: {
+  open: boolean;
+  onClose: () => void;
+  groups: Group[];
+  uid: string;
+  value: Payback | null;
+  /** The alert's name for the sender, or the note: its person goes first. */
+  hint?: string;
+  onPick: (p: Payback) => void;
+  onClear: () => void;
+}) {
+  const [gid, setGid] = useState(value?.gid ?? (groups.some((g) => g.id === lastGroup) ? lastGroup! : groups[0].id));
+  const [choosing, setChoosing] = useState(false);
+  const group = groups.find((g) => g.id === gid) ?? groups[0];
+  const { entries, loading } = useEntries(group.id);
+  const me = group.members.find((m) => m.uid === uid);
+  const people = useMemo(() => {
+    const owes: Record<string, number> = {};
+    if (me) {
+      const order = group.members.map((m) => m.id);
+      for (const t of settleUp(groupBalances(group.members, entries), order)) if (t.to === me.id) owes[t.from] = t.amount;
+    }
+    const h = (hint ?? '').toLowerCase();
+    const named = (name: string) => {
+      const first = firstName(name).toLowerCase();
+      return first.length >= 3 && h.includes(first);
+    };
+    return group.members
+      .filter((m) => m.id !== me?.id)
+      .map((m) => ({ m, owe: owes[m.id] ?? 0, named: named(m.name) }))
+      .sort((a, b) => Number(b.named) - Number(a.named) || b.owe - a.owe || a.m.order - b.m.order);
+  }, [group, entries, me, hint]);
+
+  return (
+    <Sheet open={open} onClose={onClose} title={choosing ? 'Group' : 'Paid back by'}>
+      {choosing ? (
+        <ScrollView style={{ maxHeight: 440 }}>
+          <Choices
+            items={groups.map((g) => ({ key: g.id, label: g.name, sub: `${g.members.length} people` }))}
+            value={group.id}
+            onPick={(id) => {
+              setGid(id);
+              setChoosing(false);
+            }}
+          />
+        </ScrollView>
+      ) : (
+        <>
+          {groups.length > 1 ? (
+            <Item label="Group" value={group.name} chevron onPress={() => setChoosing(true)} />
+          ) : null}
+          <ScrollView style={{ maxHeight: 380 }}>
+            {!me ? (
+              <T v="sub" style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+                You are not in this group.
+              </T>
+            ) : (
+              <Choices
+                items={people.map((p) => ({
+                  key: p.m.id,
+                  label: p.m.name,
+                  sub: p.owe ? `Owes you Rs ${plain(p.owe)}` : loading ? undefined : 'Owes you nothing',
+                }))}
+                value={value?.gid === group.id ? value.from : undefined}
+                onPick={(id) => {
+                  const m = group.members.find((x) => x.id === id);
+                  if (m && me) onPick({ gid: group.id, from: id, me: me.id, group: group.name, name: m.name });
+                }}
+              />
+            )}
+          </ScrollView>
+          <T v="sub" style={{ paddingHorizontal: 16, paddingTop: 10, lineHeight: 18 }}>
+            Their part of a split, sent back to you. It is not income.
+          </T>
+          {value ? (
+            <TextAction label="Not paid back" muted onPress={onClear} style={{ marginHorizontal: 16, marginTop: 12, alignSelf: 'flex-start' }} />
+          ) : null}
+        </>
+      )}
+    </Sheet>
   );
 }
 

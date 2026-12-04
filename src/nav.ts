@@ -30,6 +30,9 @@ export type Stack = {
   Settle: { gid: string };
   // from/to/amount come filled in from Settle up; empty for a payment typed by hand.
   Pay: { gid: string; from?: string; to?: string; amount?: number; id?: string };
+  // The first-run walkthrough; `again` when How to use opens it (it then goes back).
+  Welcome: { again?: boolean } | undefined;
+  Guide: undefined;
 };
 
 export type Props<K extends keyof Stack> = NativeStackScreenProps<Stack, K>;

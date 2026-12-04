@@ -92,6 +92,21 @@ export interface Seen extends Read {
   pair?: string;
   /** A text message's sender, so a bank's new short code can be learned from it. */
   from?: string;
+  /** To check only: what was typed for it and left with Back, kept for when it is opened again. */
+  draft?: CaptureDraft;
+}
+
+/** What the Add screen had for an alert in To check when it was left without saving. */
+export interface CaptureDraft {
+  kind?: 'expense' | 'income' | 'transfer';
+  /** The amount as typed, a sum included ("850+120"). */
+  expr?: string;
+  note?: string;
+  desc?: string;
+  cat?: string;
+  account?: string;
+  to?: string;
+  date?: string;
 }
 
 export const KEEP_DAYS = 60;
@@ -1100,6 +1115,20 @@ const okDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{
 const s = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 /** Accepts the saved list (or a backup's) and keeps only well-formed rows. */
+function cleanDraft(x: any): CaptureDraft | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const out: CaptureDraft = {};
+  if (x.kind === 'expense' || x.kind === 'income' || x.kind === 'transfer') out.kind = x.kind;
+  if (typeof x.expr === 'string' && /^[\d.+\-*/]{0,200}$/.test(x.expr)) out.expr = x.expr;
+  if (typeof x.note === 'string') out.note = x.note.slice(0, 200);
+  if (typeof x.desc === 'string') out.desc = x.desc.slice(0, 2000);
+  if (okId(x.cat)) out.cat = x.cat;
+  if (okId(x.account)) out.account = x.account;
+  if (okId(x.to)) out.to = x.to;
+  if (okDate(x.date)) out.date = x.date;
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function cleanSeen(raw: unknown): Seen[] {
   if (!Array.isArray(raw)) return [];
   const out: Seen[] = [];
@@ -1130,6 +1159,8 @@ export function cleanSeen(raw: unknown): Seen[] {
     if (x.soft === true) row.soft = true;
     if (WHYS.includes(x.why)) row.why = x.why;
     if (okId(x.txn)) row.txn = x.txn;
+    const dr = cleanDraft(x.draft);
+    if (dr) row.draft = dr;
     const p = x.place;
     if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180) {
       row.place = { lat: p.lat, lng: p.lng, ...(typeof p.name === 'string' && p.name ? { name: p.name.slice(0, 80) } : {}) };

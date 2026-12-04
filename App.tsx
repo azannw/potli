@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, DeviceEventEmitter, Linking, Modal, Pressable, StatusBar, View } from 'react-native';
+import { Animated, AppState, BackHandler, DeviceEventEmitter, Easing, Linking, Modal, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNavigationContainerRef, DarkTheme, NavigationContainer, StackActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -41,6 +41,9 @@ import Entry from './src/screens/Entry';
 import Check from './src/screens/Check';
 import Pc from './src/screens/Pc';
 import About from './src/screens/About';
+import Welcome from './src/screens/Welcome';
+import Guide from './src/screens/Guide';
+import { newsFor, WhatsNew } from './src/news';
 import { answerComputer } from './src/pc';
 
 const Nav = createNativeStackNavigator<Stack>();
@@ -118,9 +121,60 @@ function readCaptures() {
   });
 }
 
-function Splash() {
-  return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+// The opening screen stays this long, so the name is seen, then fades.
+const SPLASH_MS = 1300;
+
+/**
+ * The opening screen: the potli where Android's launch screen drew it (the middle,
+ * 96dp, res/drawable/splash_icon.xml), its name under it, and who made it at the
+ * foot. The name and the foot rise in; the whole screen fades into the app.
+ */
+function Splash({ leaving, onGone, plain }: { leaving?: boolean; onGone?: () => void; plain?: boolean }) {
+  const insets = useSafeAreaInsets();
+  const fade = useRef(new Animated.Value(1)).current;
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!plain) Animated.timing(rise, { toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [rise, plain]);
+  useEffect(() => {
+    if (leaving) Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => onGone?.());
+  }, [leaving, fade, onGone]);
+  const up = { opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] };
+  // Not yet known to be opened from the icon: the dark window only, no logo to flash.
+  if (plain) return <View style={[StyleSheet.absoluteFill, sp.page]} />;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, sp.page, { opacity: fade }]} pointerEvents={leaving ? 'none' : 'auto'}>
+      <View style={sp.mid}>
+        <Logo size={96} />
+      </View>
+      <Animated.View style={[sp.name, up]}>
+        <Text style={sp.nameText} maxFontSizeMultiplier={1.2}>
+          Potli
+        </Text>
+      </Animated.View>
+      <Animated.View style={[sp.foot, { bottom: insets.bottom + 32 }, up]}>
+        <Text style={sp.by} maxFontSizeMultiplier={1.2}>
+          made by
+        </Text>
+        <Text style={sp.who} maxFontSizeMultiplier={1.2}>
+          Azan Waseem
+        </Text>
+      </Animated.View>
+    </Animated.View>
+  );
 }
+
+const sp = StyleSheet.create({
+  page: { backgroundColor: C.bg },
+  wait: { flex: 1, backgroundColor: C.bg },
+  mid: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  // Under the potli: half its 96 below the middle, then a gap.
+  name: { position: 'absolute', top: '50%', left: 0, right: 0, alignItems: 'center', marginTop: 62 },
+  nameText: { fontFamily: F.semibold, fontSize: 30, letterSpacing: -0.6, color: C.fg },
+  foot: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 2 },
+  by: { fontFamily: F.regular, fontSize: 12.5, color: C.fg3 },
+  who: { fontFamily: F.medium, fontSize: 15, color: C.fg2 },
+});
 
 function Lock({ onUnlock }: { onUnlock: () => void }) {
   const insets = useSafeAreaInsets();
@@ -221,14 +275,51 @@ export default function App() {
   // Nothing is drawn until it is known whether the app starts locked.
   const [lockKnown, setLockKnown] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
+  // The opening screen, only when Potli is opened from its icon: held for SPLASH_MS,
+  // then fading over the app. Opened from a notification (quick add, a reminder, an
+  // update), the app comes up at once. Until that is known, the window stays plain.
+  const [launch, setLaunch] = useState<'unknown' | 'icon' | 'link'>('unknown');
+  const [held, setHeld] = useState(true);
+  const [splash, setSplash] = useState(true);
+  useEffect(() => {
+    let live = true;
+    const url = Linking.getInitialURL().catch(() => null);
+    const pushed = getInitialNotification(getMessaging()).catch(() => null);
+    // Never wait long on either: a slow answer counts as opened from the icon.
+    const late = new Promise<null>((ok) => setTimeout(() => ok(null), 400));
+    Promise.race([Promise.all([url, pushed]), late.then(() => [null, null] as const)]).then(([u, m]) => {
+      if (!live) return;
+      if (u || m) {
+        setLaunch('link');
+        setSplash(false);
+      } else setLaunch('icon');
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (launch !== 'icon') return;
+    const t = setTimeout(() => setHeld(false), SPLASH_MS);
+    return () => clearTimeout(t);
+  }, [launch]);
+  const splashGone = useCallback(() => setSplash(false), []);
+  // What's new, once, on the first start after an update that has notes.
+  const [news, setNews] = useState(false);
   const pendingUrl = useRef<string | null>(null);
   const awayAt = useRef<number | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     loadBook().then(() => {
-      setLocked(getBook().settings.lock);
+      const st = getBook().settings;
+      // Someone who already has entries knows the app: no walkthrough for them, ever.
+      // Set before anything is drawn, so the first screen is Activity.
+      if (!st.guided && getBook().txns.length) setSettings({ guided: true });
+      setLocked(st.lock);
       setLockKnown(true);
+      const v = Native?.version;
+      if (Native?.updatedFrom && v && newsFor(v) && st.newsSeen !== v) setNews(true);
       askForQuickAddOnce();
       readCaptures();
     });
@@ -312,12 +403,13 @@ export default function App() {
       <StatusBar barStyle="light-content" />
       <UidContext.Provider value={ids}>
         {!ready || !lockKnown ? (
-          <Splash />
+          <View style={sp.wait} />
         ) : (
           <Guard>
             <NavigationContainer ref={nav} theme={theme} onReady={onReady}>
               <Nav.Navigator
-                initialRouteName="Main"
+                // A new install starts on the walkthrough.
+                initialRouteName={getBook().settings.guided ? 'Main' : 'Welcome'}
                 screenOptions={{
                   headerShown: false,
                   animation: 'slide_from_right',
@@ -346,6 +438,8 @@ export default function App() {
                 <Nav.Screen name="Check" component={Check} />
                 <Nav.Screen name="Pc" component={Pc} />
                 <Nav.Screen name="About" component={About} />
+                <Nav.Screen name="Welcome" component={Welcome} options={{ animation: 'fade' }} />
+                <Nav.Screen name="Guide" component={Guide} />
               </Nav.Navigator>
             </NavigationContainer>
             <ToastHost />
@@ -358,9 +452,23 @@ export default function App() {
                 }}
               />
             ) : null}
+            {Native?.version ? (
+              <WhatsNew
+                open={news && !locked && !(splash && launch !== 'link')}
+                version={Native.version}
+                onClose={() => {
+                  setNews(false);
+                  setSettings({ newsSeen: Native?.version });
+                }}
+              />
+            ) : null}
             {locked ? <Lock onUnlock={unlock} /> : null}
           </Guard>
         )}
+        {/* One opening screen over everything, from the first frame until it has faded. */}
+        {splash && launch !== 'link' ? (
+          <Splash leaving={!held && ready && lockKnown} onGone={splashGone} plain={launch === 'unknown'} />
+        ) : null}
       </UidContext.Provider>
     </SafeAreaProvider>
   );

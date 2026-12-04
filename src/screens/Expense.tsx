@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
-import { C, F } from '../theme';
-import { Box, Button, Choices, Field, Footer, Item, Label, Nav, Screen, Sheet, T, toast } from '../ui';
-import type { InputRef } from '../ui';
+import { Alert, Keyboard, KeyboardAvoidingView, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { C } from '../theme';
+import { Box, Choices, Item, Label, Nav, Screen, Sheet, T, toast } from '../ui';
 import { currentUid, removeEntry, saveEntry, useEntry, useGroup } from '../data';
-import { computeSplit, isoDay, parseRupees, plain, SplitMode, typingAmount } from '../money';
+import { computeSplit, isoDay, plain, SplitMode } from '../money';
+import { evalExpr, pressKey, toKeys } from '../book/keypad';
+import { AmountLine, CalcKeys, FullCalc } from '../calculator';
 import { DateSheet, DateTimeRow, NoteRow, parseTyped, PeopleRows } from '../parts';
 import { useBook } from '../book/store';
 import type { Props } from '../nav';
@@ -29,7 +31,21 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
     [me, members],
   );
 
-  const [amountText, setAmountText] = useState('');
+  // The amount as typed on the keys, a sum included ("850+120"), as on your own entries.
+  const [expr, setExpr] = useState('');
+  const [calcOpen, setCalcOpen] = useState(false);
+  // A text box has the keyboard: the form moves up over the keys, which stay put.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  const win = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [paidBy, setPaidBy] = useState<string | null>(null);
   const [forIds, setForIds] = useState<string[] | null>(null); // null until chosen: everyone
@@ -43,7 +59,7 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
 
   useEffect(() => {
     if (loaded || !existing || existing.type !== 'expense') return;
-    setAmountText(plain(existing.amount).replace(/,/g, ''));
+    setExpr(toKeys(existing.amount));
     setTitle(existing.title);
     setPaidBy(existing.paidBy);
     setForIds(Object.keys(existing.owed).filter((k) => existing.mode === 'exact' || existing.owed[k] > 0));
@@ -58,12 +74,11 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
     setLoaded(true);
   }, [existing, loaded]);
 
-  const total = parseRupees(amountText) ?? 0;
+  const total = evalExpr(expr) ?? 0;
   const payer = paidBy ?? me?.id ?? people[0]?.id ?? null;
   const chosen = people.map((p) => p.id).filter((mid) => (forIds ? forIds.includes(mid) : true));
   const parsed = parseTyped(chosen, typed);
   const split = computeSplit(total, mode, chosen, mode === 'exact' ? parsed.values : {});
-  const amountRef = useRef<InputRef>(null);
 
   const toggle = (mid: string) => {
     const list = forIds ?? people.map((p) => p.id);
@@ -86,7 +101,6 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
     if (!loaded || saving.current) return;
     if (total <= 0) {
       toast('Enter the amount');
-      amountRef.current?.focus();
       return;
     }
     if (!payer) return setSheet('paid');
@@ -137,24 +151,11 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
         sub={group?.name}
         right={id ? [{ icon: 'trash' as const, a11y: 'Delete expense', onPress: remove }] : []}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
-            <T style={{ fontFamily: F.medium, fontSize: 19, color: C.fg3 }}>Rs</T>
-            <Field
-              ref={amountRef}
-              value={amountText}
-              onChangeText={(t) => setAmountText(typingAmount(t))}
-              placeholder="0"
-              keyboardType="decimal-pad"
-              focusDelay={id ? undefined : 350}
-              maxFontSizeMultiplier={1.15}
-              accessibilityLabel="Amount in rupees"
-              style={{ flex: 1, fontFamily: F.semibold, fontSize: 40, letterSpacing: -1, padding: 0, paddingVertical: 0, borderBottomWidth: 0 }}
-            />
-          </View>
+      <AmountLine expr={expr} tint={C.expense} onPress={() => Keyboard.dismiss()} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={typing}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 14 }}>
           {/* As on your own entries: the note is the last line of the box, and the name in the list. */}
-          <Box style={{ marginTop: 16 }}>
+          <Box>
             <Item label="Paid by" value={payerName} chevron onPress={() => setSheet('paid')} />
             <DateTimeRow date={date} ms={existing?.createdAt ?? (id ? undefined : Date.now())} onDate={() => setSheet('date')} />
             <NoteRow value={title} onChange={setTitle} maxLength={60} />
@@ -178,10 +179,28 @@ export default function Expense({ navigation, route }: Props<'Expense'>) {
             onType={(mid, t) => setTyped((c) => ({ ...c, [mid]: t }))}
           />
         </ScrollView>
-        <Footer>
-          <Button label="Save" onPress={save} disabled={!loaded} style={{ flex: 1 }} />
-        </Footer>
       </KeyboardAvoidingView>
+      {/* The same keys as your own entries: 1 2 3 on top, the calculator key, Save. */}
+      <CalcKeys
+        onKey={(k) => setExpr((e) => pressKey(e, k))}
+        onCalc={() => setCalcOpen(true)}
+        onDone={save}
+        doneLabel="Save"
+        doneColor={C.expense}
+        canDone={loaded}
+        keyHeight={Math.max(54, Math.min(66, Math.round((win.height - 640) / 5)))}
+      />
+      <View style={{ height: insets.bottom, backgroundColor: C.bg }} />
+      <FullCalc
+        open={calcOpen}
+        start={expr}
+        color={C.expense}
+        onClose={() => setCalcOpen(false)}
+        onUse={(v) => {
+          setExpr(toKeys(v));
+          setCalcOpen(false);
+        }}
+      />
       <Sheet open={sheet === 'paid'} onClose={() => setSheet(null)} title="Paid by">
         <ScrollView style={{ maxHeight: 440 }}>
           <Choices

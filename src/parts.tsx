@@ -23,6 +23,7 @@ import {
   weekday,
 } from './book/calc';
 import { clock, plain, rsx, typingAmount, parseRupees } from './money';
+import { newsFor } from './news';
 
 // ---------------------------------------------------------------- money text
 
@@ -134,7 +135,8 @@ export function TxnRow({
     muted = !!t.adjust;
     tone = C.expense;
   }
-  const what = t.kind === 'transfer' ? 'Transfer' : t.adjust ? 'Adjusted' : n.cat(t.cat);
+  // Money a friend sent back for a split (a group payment to you) says so; other adjustments are just that.
+  const what = t.kind === 'transfer' ? 'Transfer' : t.adjust ? (t.pay && t.kind === 'income' ? 'Paid back' : 'Adjusted') : n.cat(t.cat);
   const note = t.note.trim();
   const where = t.kind === 'transfer' ? `${n.account(t.account)} → ${n.account(t.to)}` : accountView ? '' : n.account(t.account);
   const extras = [date ? shortDate(t.date) : '', t.split?.group ?? '', t.repeat ? 'Repeats' : '', t.place?.name?.split(',')[0] ?? ''].filter(Boolean);
@@ -582,7 +584,8 @@ let toldUpdated = false;
 export function UpdateBanner() {
   const [found, setFound] = useState<{ version: string; url: string } | null>(null);
   useEffect(() => {
-    if (Native?.updatedFrom && Native.version && !toldUpdated) {
+    // A release with notes says what is new in its own sheet (App.tsx); the rest get this line.
+    if (Native?.updatedFrom && Native.version && !toldUpdated && !newsFor(Native.version)) {
       toldUpdated = true;
       // After the first frame: the toast host mounts after the screens.
       setTimeout(() => toast(`Updated to ${Native?.version}`), 700);

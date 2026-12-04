@@ -160,6 +160,10 @@ export interface Settings {
    * from the bank's own app alert for the same payment (sender -> source id).
    */
   smsSenders?: Record<string, string>;
+  /** The first-run walkthrough was seen (or skipped). */
+  guided?: boolean;
+  /** The version whose What's new was last shown. */
+  newsSeen?: string;
   /** Last used, so the next entry starts there. */
   last: {
     expense?: { account: string; cat?: string };

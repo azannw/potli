@@ -146,3 +146,148 @@ export function showExpr(expr: string): string {
       .join('')
   );
 }
+
+// ---------------------------------------------------------------- the full calculator
+// Opened from the calculator key: + − × ÷, % and brackets. A percent after + or −
+// is of what comes before it, as on a phone's calculator: 1,500 − 10% is 1,350.
+
+export type CalcKey = Key | '%' | '()' | '(' | ')';
+
+const isDigit = (c: string) => c >= '0' && c <= '9';
+
+/** Rupees, or null when the sum cannot be read. Brackets left open are closed. */
+function readCalc(src: string): number | null {
+  let e = src;
+  // An ending that is not finished yet (an operator, an open bracket) is left out.
+  while (/[+\-*/(]$/.test(e)) e = e.slice(0, -1);
+  if (!e) return null;
+  const open = (e.match(/\(/g)?.length ?? 0) - (e.match(/\)/g)?.length ?? 0);
+  if (open < 0) return null;
+  e += ')'.repeat(open);
+  let i = 0;
+  let bad = false;
+  const peek = () => e[i];
+  const num = (): number => {
+    const m = /^\d*\.?\d*/.exec(e.slice(i))?.[0] ?? '';
+    if (!m || m === '.') {
+      bad = true;
+      return 0;
+    }
+    i += m.length;
+    return parseFloat(m);
+  };
+  const primary = (): number => {
+    if (peek() === '(') {
+      i++;
+      const v = sum();
+      if (peek() === ')') i++;
+      else bad = true;
+      return v;
+    }
+    if (peek() === '-') {
+      i++;
+      return -primary();
+    }
+    return num();
+  };
+  const factor = (): { v: number; pct: boolean } => {
+    const v = primary();
+    if (peek() === '%') {
+      i++;
+      return { v: v / 100, pct: true };
+    }
+    return { v, pct: false };
+  };
+  const term = (): { v: number; pct: boolean } => {
+    const f = factor();
+    let v = f.v;
+    let pct = f.pct;
+    while (peek() === '*' || peek() === '/') {
+      const op = e[i++];
+      const g = factor();
+      if (op === '*') v *= g.v;
+      else if (g.v === 0) bad = true;
+      else v /= g.v;
+      pct = false;
+    }
+    return { v, pct };
+  };
+  const sum = (): number => {
+    let v = term().v;
+    while (peek() === '+' || peek() === '-') {
+      const op = e[i++];
+      const t = term();
+      const w = t.pct ? v * t.v : t.v;
+      v = op === '+' ? v + w : v - w;
+    }
+    return v;
+  };
+  const v = sum();
+  return bad || i !== e.length || !Number.isFinite(v) ? null : v;
+}
+
+/** A full-calculator sum in paisa; null if there is none, it divides by zero, or it is over the limit. */
+export function calcValue(expr: string): number | null {
+  const v = readCalc(expr);
+  if (v === null) return null;
+  const r = Math.sign(v) * Math.round(Math.abs(v) * 100);
+  return Math.abs(r) > MAX_TOTAL ? null : r + 0;
+}
+
+/** The full calculator's sum after a key press. */
+export function pressCalc(expr: string, k: CalcKey): string {
+  if (k === 'ac') return '';
+  if (k === 'del') return expr.slice(0, -1);
+  if (k === '=') {
+    const v = calcValue(expr);
+    return v === null ? expr : toKeys(v);
+  }
+  const last = expr.slice(-1);
+  const lastNum = /[\d.]*$/.exec(expr)?.[0] ?? '';
+  const afterValue = isDigit(last) || last === ')' || last === '%' || last === '.';
+  if (k === '()') {
+    const open = (expr.match(/\(/g)?.length ?? 0) - (expr.match(/\)/g)?.length ?? 0);
+    if (open > 0 && afterValue) return expr + ')';
+    return expr + (afterValue ? '*(' : '(');
+  }
+  if (k === '(') return expr + (afterValue ? '*(' : '(');
+  if (k === ')') {
+    const open = (expr.match(/\(/g)?.length ?? 0) - (expr.match(/\)/g)?.length ?? 0);
+    return open > 0 && afterValue ? expr + ')' : expr;
+  }
+  if (k === '%') return afterValue && last !== '%' ? expr + '%' : expr;
+  if (k === '+' || k === '*' || k === '/') {
+    const base = expr.replace(/[+\-*/]+$/, '');
+    if (!base || base.endsWith('(')) return expr;
+    return base + k;
+  }
+  if (k === '-') {
+    if (last === '-') return expr;
+    if (last === '+') return expr.slice(0, -1) + '-';
+    return expr + '-';
+  }
+  // A digit after ")" or "%" multiplies: "(2+3)4" is "(2+3)×4".
+  const head = last === ')' || last === '%' ? `${expr}*` : expr;
+  if (k === '00') return pressCalc(pressCalc(head, '0'), '0');
+  if (k === '.') {
+    if (lastNum.includes('.') && head === expr) return expr;
+    return head + (head === expr && lastNum !== '' ? '.' : '0.');
+  }
+  if (head !== expr) return head + k;
+  if (lastNum.includes('.')) return lastNum.split('.')[1].length >= 2 ? expr : expr + k;
+  if (lastNum === '0') return expr.slice(0, -1) + k;
+  if (lastNum.length >= MAX_WHOLE) return expr;
+  return expr + k;
+}
+
+/** "1500-10%" -> "1,500 − 10%", with real signs. */
+export function showCalc(expr: string): string {
+  if (!expr) return '0';
+  return expr
+    .replace(/\d+(?:\.\d*)?/g, (m) => {
+      const [w, f] = m.split('.');
+      return Number(w).toLocaleString('en-US') + (f !== undefined ? `.${f}` : '');
+    })
+    .replace(/[+*/]|(?<=[\d)%.])-/g, (op) => (op === '+' ? ' + ' : op === '*' ? ' × ' : op === '/' ? ' ÷ ' : ' − '))
+    .replace(/-/g, '−');
+}
