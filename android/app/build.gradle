@@ -95,8 +95,8 @@ android {
         applicationId "com.azannw.split"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 40
-        versionName "1.2.0"
+        versionCode 41
+        versionName "1.2.1"
     }
     signingConfigs {
         debug {

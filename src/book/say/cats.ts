@@ -172,7 +172,7 @@ function called(cats: Array<{ id: string; name: string }>, w: string[], free: Fr
   for (const c of cats) {
     const name = wordsOf(c.name).map((x) => x.w);
     if (c.name.length < 3 || !name.length) continue;
-    const at = w.findIndex((_, i) => name.every((x, k) => free(i + k) && w[i + k] !== undefined && sameName(x, w[i + k])));
+    const at = w.findIndex((_, i) => name.every((x, k) => i + k < w.length && free(i + k) && sameName(x, w[i + k])));
     if (at >= 0 && (!best || name.length > best.n || (name.length === best.n && at < best.at))) best = { id: c.id, n: name.length, at };
   }
   return best?.id;

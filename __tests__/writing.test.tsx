@@ -165,6 +165,30 @@ test('without an amount, or with one that is too big, nothing is saved and the b
   expect(bar().props.open).toBe(true);
 });
 
+test('a fault in the reader never takes the page down', async () => {
+  const fault = () => {
+    throw new TypeError('fault');
+  };
+  const say = require('../src/book/say') as { sentenceReader: unknown };
+  const real = say.sentenceReader;
+  try {
+    for (const broken of [() => fault, fault]) {
+      say.sentenceReader = broken;
+      await open();
+      await wait(400);
+      await type('450 for biryani');
+      expect(field()).toBeTruthy();
+      expect(bar().props.lights).toEqual([15]);
+      await press('Save');
+      expect(saved()).toHaveLength(0);
+      await act(async () => screen.unmount());
+    }
+  } finally {
+    say.sentenceReader = real;
+  }
+  await open();
+});
+
 test('hold the tick: saved, and ready for one more', async () => {
   await open();
   await type('60 chai');

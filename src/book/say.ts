@@ -86,7 +86,7 @@ export function sentenceReader(book: Book, now: string): (text: string) => Said 
     const clock = findTime(open, (i) => open.some(({ n }, j) => j !== i && n && !n.no && (n.value > 12 || n.rs || n.scale)), lineOf(words).s);
     take(clock);
 
-    const free = (i: number) => !used[i] && !words[i].n && !words[i].day && !words[i].clock;
+    const free = (i: number) => i >= 0 && i < words.length && !used[i] && !words[i].n && !words[i].day && !words[i].clock;
     const things = thingsIn(words, free).filter((t) => t.sure);
     const around: Around = {
       words,

@@ -19,7 +19,7 @@ import { namesOf } from './parts';
 import { dayLabel } from './money';
 import { tick } from './tick';
 import type { Props } from './nav';
-import type { Kind, Place } from './book/model';
+import type { Book, Kind, Place } from './book/model';
 import { addTxn, getBook, MAX_PAISA, Native, updateTxn, useBook } from './book/store';
 import { today } from './book/calc';
 import { entryFrom } from './book/entry';
@@ -87,7 +87,7 @@ export function Writing({ navigation, date, onClose }: { navigation: Props<'Main
     const t = setTimeout(() => setAwake(true), 350);
     return () => clearTimeout(t);
   }, []);
-  const read = useMemo(() => (awake ? sentenceReader(book, now) : null), [awake, book, now]);
+  const read = useMemo(() => (awake ? readerOf(book, now) : null), [awake, book, now]);
   const said = useMemo(() => (read && text.trim() ? read(text) : null), [read, text]);
 
   const [stoppedAt, setStoppedAt] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export function Writing({ navigation, date, onClose }: { navigation: Props<'Main
   /** `next`: the bar stays, for one more. */
   const save = (next = false) => {
     if (!open || !text.trim()) return;
-    const s = said ?? sentenceReader(getBook(), now)(text);
+    const s = said ?? readerOf(getBook(), now)(text);
     if (!s.amount || s.amount < 0) return toast('Type the amount too');
     if (s.amount > MAX_PAISA) return toast('The most one entry can hold is Rs 999,999,999.99.');
     const entry = entryFrom(getBook(), s, now, date);
@@ -237,6 +237,23 @@ export function Writing({ navigation, date, onClose }: { navigation: Props<'Main
       </Bar>
     </View>
   );
+}
+
+/** Nothing that is typed may take the page down: where the reader has a fault, it understood nothing. */
+function readerOf(book: Book, now: string): (text: string) => Said {
+  const nothing = (text: string): Said => ({ note: text.trim(), marks: [] });
+  try {
+    const read = sentenceReader(book, now);
+    return (text) => {
+      try {
+        return read(text);
+      } catch {
+        return nothing(text);
+      }
+    };
+  } catch {
+    return nothing;
+  }
 }
 
 /** Comes and goes softly. Made once, so that a typed letter does not start anything again. */

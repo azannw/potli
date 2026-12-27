@@ -512,8 +512,32 @@ function fine(text: string, r: ReturnType<typeof readSentence>) {
   return marks && (r.amount === undefined || (Number.isInteger(r.amount) && r.amount > 0));
 }
 
-test('every start of a sentence is read without a fault, as it is typed', () => {
-  const say = sentenceReader(book(), NOW);
+/** A book as people have it after some months: names of two and more words, in the categories, the accounts and the notes. */
+function longNames(): Book {
+  const b = book({ txns: [...past('Pizza with the boys', 'x2'), ...past('Uni', 'x9', 'expense', 2), ...past('Dentist fee', 'x3')] });
+  const spend = ['Eating out', 'Pet food', 'Pizza and chai', 'Paid parking fee', 'Social Life', 'Dinner 2 friends', 'Car - petrol', 'Ammi ki dawai', '\ud83c\udf55 Night', 'Uni', 'Cash back card'];
+  b.cats.push(...spend.map((name, i) => ({ id: `x${i}`, name, kind: 'expense' as const })), ...['Money back', 'Got from ali', 'Side work'].map((name, i) => ({ id: `y${i}`, name, kind: 'income' as const })));
+  b.accounts.push({ id: 'a-long', name: 'Meezan Savings Plus Account', group: 'savings', start: 0 }, { id: 'a-sc', name: 'Standard Chartered', group: 'bank', start: 0 });
+  return b;
+}
+const BOOKS: Array<[string, () => Book]> = [
+  ['a new book', book],
+  ['a book with long names', longNames],
+];
+
+test('a category of two words, when only its first word is typed so far', () => {
+  for (const c of longNames().cats) {
+    const say = sentenceReader(longNames(), NOW);
+    for (const s of [`450 ${c.name}`, `paid 450 for ${c.name}`, `got 450 ${c.name}`, `${c.name} 450`]) {
+      for (let i = 0; i <= s.length; i++) expect({ text: s.slice(0, i), fine: fine(s.slice(0, i), say(s.slice(0, i))) }).toEqual({ text: s.slice(0, i), fine: true });
+    }
+  }
+  expect(read('450 eating', longNames())).toMatchObject({ rs: 450 });
+  expect(read('450 eating out', longNames())).toMatchObject({ rs: 450, cat: 'Eating out', note: '' });
+});
+
+test.each(BOOKS)('every start of a sentence is read without a fault, as it is typed: %s', (_, b) => {
+  const say = sentenceReader(b(), NOW);
   for (const s of [
     'paid 1,250.50 for 2 pizzas from NayaPay yesterday at 9:30 pm',
     'moved 1 lakh 20 thousand from HBL to Umrah fund on 12/12/2026',
@@ -525,9 +549,9 @@ test('every start of a sentence is read without a fault, as it is typed', () => 
   }
 });
 
-test('words, numbers and signs in any order are read without a fault', () => {
-  const say = sentenceReader(book(), NOW);
-  const some = 'paid,gave,got back,ali,ammi,the shop,chai,2 kg sugar,shoes,salary,sale,total,my share,split in,each,per kg,discount,tip,advance,remaining,of,for,from,to,at,hbl,cash,umrah fund,yesterday,12 dec,5,60,450,1 500,1,250,2.5k,rs,20%,3x150,200-300,0300 1234567,6000/4,-,/,(,and,.'.split(',');
+test.each(BOOKS)('words, numbers and signs in any order are read without a fault: %s', (_, b) => {
+  const say = sentenceReader(b(), NOW);
+  const some = 'eating,pet,pizza,dinner,social,uni,money,side,car,standard,meezan savings,paid,gave,got back,ali,ammi,the shop,chai,2 kg sugar,shoes,salary,sale,total,my share,split in,each,per kg,discount,tip,advance,remaining,of,for,from,to,at,hbl,cash,umrah fund,yesterday,12 dec,5,60,450,1 500,1,250,2.5k,rs,20%,3x150,200-300,0300 1234567,6000/4,-,/,(,and,.'.split(',');
   // The same "random" words on every run.
   let seed = 7;
   const next = () => {
