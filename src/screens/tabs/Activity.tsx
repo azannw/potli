@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Alert, Animated, FlatList, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { C, F } from '../../theme';
-import { Choices, Empty, Fab, Figures, IconBtn, Screen, Sheet, T } from '../../ui';
+import { Choices, Empty, Fab, FabSide, Figures, IconBtn, Screen, Sheet, T } from '../../ui';
 import { didLoadFail, dismissCapture, useBook, useToday } from '../../book/store';
 import { sourceName, WHY_LABEL, type Seen } from '../../book/capture';
 import { plain, rsx } from '../../money';
@@ -144,9 +144,12 @@ type MonthRow = {
 export default function Activity({
   navigation,
   goTab,
+  onWrite,
 }: {
   navigation: NativeStackNavigationProp<Stack, 'Main'>;
   goTab: (k: TabKey) => void;
+  /** Opens the writing bar, for a day other than today. */
+  onWrite: (date?: string) => void;
 }) {
   const book = useBook();
   const { width } = useWindowDimensions();
@@ -283,6 +286,8 @@ export default function Activity({
   shiftRef.current = shift;
 
   const empty = book.txns.length === 0;
+  // The day chosen on the calendar: a new entry goes there.
+  const otherDay = view === 'cal' && day !== now ? day : undefined;
   const viewName = VIEWS.find((v) => v.key === view)?.label ?? '';
   // Money put in a potli is money out here, as it is on each day and on the calendar.
   const spent = tot.expense + tot.savings;
@@ -405,7 +410,8 @@ export default function Activity({
           />
         )}
       </Animated.View>
-      <Fab onPress={() => navigation.navigate('Add', view === 'cal' && day !== now ? { date: day } : undefined)} a11y="Add an entry" />
+      <FabSide icon="pen" onPress={() => onWrite(otherDay)} a11y="Write an entry" />
+      <Fab onPress={() => navigation.navigate('Add', otherDay ? { date: otherDay } : undefined)} a11y="Add an entry" />
       <Sheet open={viewSheet} onClose={() => setViewSheet(false)} title="Show">
         <Choices
           items={VIEWS}

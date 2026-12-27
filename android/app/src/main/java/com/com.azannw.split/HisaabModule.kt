@@ -3,6 +3,7 @@ package com.azannw.split
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -31,6 +32,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.concurrent.thread
 
 /**
  * The phone-only side of Potli: the personal money file, saving and opening
@@ -45,6 +47,7 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
   private var pendingSave: Pair<Promise, (Uri) -> Unit>? = null
   private var pendingOpen: Promise? = null
   private var pendingPhoto: Promise? = null
+  private var pendingReceipt = false
 
   // Tells the PC Manager screen that the session changed. Declared before init, which hands it to PcHub.
   private val pcListener: () -> Unit = {
@@ -173,16 +176,46 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
 
   /** A photo for an entry: "camera" takes one, "gallery" picks one. Resolves its saved path, or null. */
   @ReactMethod
-  fun pickPhoto(from: String, promise: Promise) {
+  fun pickPhoto(from: String, promise: Promise) = askPhoto(from, false, promise)
+
+  /** The same for a receipt, to be read next: resolves where the photo is now, or null. */
+  @ReactMethod
+  fun pickReceipt(from: String, promise: Promise) = askPhoto(from, true, promise)
+
+  /** Reads the letters on that photo and keeps it for the entry: { path, lines } (Receipts.kt). */
+  @ReactMethod
+  fun readReceipt(photo: String, promise: Promise) = openPhoto(Uri.parse(photo), Receipts.MAX, promise) { Receipts.scan(ctx, it) }
+
+  /** The picture, to be made into what the promise wants. The camera's own file goes. */
+  private fun openPhoto(source: Uri, most: Int, promise: Promise, use: (Bitmap) -> Any) {
+    // Not on io: the book is saved there, and must not wait for a photo.
+    thread {
+      try {
+        val photo = try {
+          Photos.open(ctx, source, most)
+        } finally {
+          if (source == Uri.fromFile(shot())) shot().delete()
+        }
+        promise.resolve(use(photo))
+      } catch (e: Throwable) {
+        // Not only an Exception: a phone with little memory may have no room for the picture.
+        promise.reject("photo", e)
+      }
+    }
+  }
+
+  /** What the camera writes to. */
+  private fun shot() = File(File(ctx.cacheDir, "shots").apply { mkdirs() }, "shot.jpg")
+
+  private fun askPhoto(from: String, receipt: Boolean, promise: Promise) {
     val act = ctx.currentActivity
     if (act == null || pendingPhoto != null) {
       promise.resolve(null)
       return
     }
     val intent = if (from == "camera") {
-      val shot = File(File(ctx.cacheDir, "shots").apply { mkdirs() }, "shot.jpg")
-      shot.delete()
-      val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.photos", shot)
+      shot().delete()
+      val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.photos", shot())
       Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
         .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
         .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -192,6 +225,7 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
       Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
     }
     pendingPhoto = promise
+    pendingReceipt = receipt
     try {
       act.startActivityForResult(intent, if (from == "camera") REQ_CAMERA else REQ_PHOTO)
     } catch (e: Exception) {
@@ -367,20 +401,13 @@ class HisaabModule(private val ctx: ReactApplicationContext) :
       REQ_PHOTO, REQ_CAMERA -> {
         val promise = pendingPhoto ?: return
         pendingPhoto = null
-        val source = if (requestCode == REQ_CAMERA) Uri.fromFile(File(File(ctx.cacheDir, "shots"), "shot.jpg")) else uri
+        val source = if (requestCode == REQ_CAMERA) Uri.fromFile(shot()) else uri
         if (resultCode != Activity.RESULT_OK || source == null) {
           promise.resolve(null)
           return
         }
-        io.execute {
-          try {
-            promise.resolve(Photos.save(ctx, source))
-          } catch (e: Exception) {
-            promise.reject("photo", e)
-          } finally {
-            if (requestCode == REQ_CAMERA) File(File(ctx.cacheDir, "shots"), "shot.jpg").delete()
-          }
-        }
+        if (pendingReceipt) promise.resolve(source.toString())
+        else openPhoto(source, Photos.MAX, promise) { Photos.write(ctx, it) }
       }
       REQ_OPEN -> {
         val promise = pendingOpen ?: return
@@ -632,5 +659,5 @@ class HisaabPackage : ReactPackage {
     listOf(HisaabModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-    emptyList()
+    listOf(WritingBarManager())
 }

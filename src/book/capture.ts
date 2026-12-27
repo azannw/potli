@@ -459,13 +459,13 @@ const MERCHANT: RegExp[] = [
 const NOT_A_NAME = /^(?:your|you|the|our|any|account|a\/c|card|bank|wallet|rs|pkr)\b/i;
 
 // Short names that stay in capitals when a shop's name is tidied.
-const ACRONYMS = new Set([
+export const ACRONYMS = new Set([
   'KFC', 'PSO', 'HBL', 'UBL', 'MCB', 'ABL', 'ATM', 'POS', 'PTCL', 'DHA', 'PK', 'PIA', 'LHR', 'KHI', 'ISB', 'USA', 'UK', 'BAF', 'TMB', 'IBFT', 'CA', 'SG', 'US',
   'IESCO', 'LESCO', 'PESCO', 'FESCO', 'MEPCO', 'GEPCO', 'HESCO', 'QESCO', 'SEPCO', 'TESCO', 'SNGPL', 'SSGC', 'KE', 'WAPDA', 'NADRA', 'FBR', 'PTA', 'NUST', 'LUMS',
 ]);
 
 /** "IMTIAZ SUPER MARKET" -> "Imtiaz Super Market"; KFC stays KFC. Mixed case is left as it is. */
-function titleCase(s: string): string {
+export function titleCase(s: string): string {
   if (/[a-z]/.test(s)) return s;
   return s
     .split(' ')

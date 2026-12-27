@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { C, F } from '../../theme';
-import { Big, Box, Button, Choices, Donut, Fab, Figures, Head, Icon, IconBtn, Item, Label, Nav, Row, SideBar, Switch, T, Tabs, s as ui } from '../../ui';
+import { Big, Box, Button, Choices, Donut, Fab, FabSide, Figures, Head, Icon, IconBtn, Item, Label, Nav, Row, SideBar, Switch, T, Tabs, s as ui } from '../../ui';
 import { rsx } from '../../money';
 import { DemoBook } from '../../book/store';
 import { DateTimeRow, NoteRow, PeriodBar, PillButton, TxnRow } from '../../parts';
@@ -81,6 +81,7 @@ export function ActivityPic({ maxHeight }: { maxHeight?: number }) {
       <DayHead date="2026-12-03" inn={0} out={110000} first={false} onPress={noop} />
       <TxnRow t={D.netflix} onPress={noop} />
       <TxnRow t={D.load} onPress={noop} last />
+      <FabSide icon="pen" onPress={noop} a11y="Write an entry" />
       <Fab onPress={noop} />
     </Card>
   );
@@ -126,6 +127,35 @@ const KINDS = [
   { key: 'expense' as const, label: 'Expense' },
   { key: 'transfer' as const, label: 'Transfer' },
 ];
+
+/** The writing bar over a day's entries, with the words that it understood. */
+export function SayPic() {
+  const word = (t: string, lit?: 'word' | 'money') => (
+    <View style={[p.word, lit && p.wordLit, lit === 'money' && p.moneyLit]}>
+      <Text style={[p.wordText, lit && { color: lit === 'money' ? C.expense : C.fg }]}>{t}</Text>
+    </View>
+  );
+  return (
+    <Card>
+      <View style={p.behind}>
+        <DayHead date="2026-12-04" inn={0} out={179000} first onPress={noop} />
+        <TxnRow t={D.foodpanda} onPress={noop} />
+        <TxnRow t={D.careem} onPress={noop} />
+      </View>
+      <View style={p.write}>
+        {word('450', 'money')}
+        {word('for')}
+        {word('biryani', 'word')}
+        {word('from')}
+        {word('cash', 'word')}
+        <View style={p.flex} />
+        <View style={p.writeTick}>
+          <Icon name="ok" size={19} color={C.on} stroke={2.2} />
+        </View>
+      </View>
+    </Card>
+  );
+}
 
 /** The rows under the amount: date and time, category, account, note, description, Split and Repeat. */
 export function FormPic() {
@@ -445,6 +475,13 @@ const p = StyleSheet.create({
   opts: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 14 },
   calcTop: { height: 520 },
   formTop: { paddingTop: 12 },
+  behind: { opacity: 0.4 },
+  write: { height: 50, flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 11, backgroundColor: C.s1, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line2 },
+  word: { height: 24, justifyContent: 'center', paddingHorizontal: 4, borderRadius: 6.5 },
+  wordLit: { backgroundColor: 'rgba(236,236,238,0.115)' },
+  moneyLit: { backgroundColor: 'rgba(248,113,113,0.17)' },
+  wordText: { fontFamily: F.regular, fontSize: 17.5, color: C.fg2, includeFontPadding: false },
+  writeTick: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fg },
   gap6: { marginBottom: 6 },
   shade: { paddingHorizontal: 12, paddingTop: 12 },
   notice: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 18, backgroundColor: C.s2 },

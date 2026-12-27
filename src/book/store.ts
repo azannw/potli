@@ -21,6 +21,7 @@ import {
 import { daysIn, dueRepeats, today } from './calc';
 import { applyCaptures, cleanLearned, cleanSeen, learnFrom, parseQueue, type CaptureDraft, type Seen } from './capture';
 import { importMm, type MmData } from './mm';
+import type { ReadLine } from './receipt';
 
 export interface NativeApi {
   load(name: string): Promise<string | null>;
@@ -58,6 +59,10 @@ export interface NativeApi {
   /** A photo from the camera or the gallery, saved small in the app's storage: its path, or null. */
   pickPhoto?(from: 'camera' | 'gallery'): Promise<string | null>;
   deletePhoto?(path: string): void;
+  /** The same for a receipt that is read next: where its photo is now, or null when none was picked. */
+  pickReceipt?(from: 'camera' | 'gallery'): Promise<string | null>;
+  /** Reads the letters on that photo (src/book/receipt.ts) and saves it like the others. */
+  readReceipt?(photo: string): Promise<{ path: string; lines: ReadLine[] }>;
   /** The app's version name and build number. */
   version?: string;
   build?: number;

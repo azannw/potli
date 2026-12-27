@@ -14,6 +14,13 @@ export interface News {
 /** Newest first. Only the version being run is shown after an update. */
 export const NEWS: Array<{ version: string; items: News[] }> = [
   {
+    version: '1.2.0',
+    items: [
+      { icon: 'pen', title: 'Type a sentence', body: 'Write "450 for biryani" and Potli fills in the entry.' },
+      { icon: 'receipt', title: 'Scan a receipt', body: 'Potli reads the total, the date and the shop. The photo stays on your phone.' },
+    ],
+  },
+  {
     version: '1.1.6',
     items: [
       { icon: 'keys', title: 'Bigger keys', body: '1 2 3 are now at the top, as on your phone. Hold ⌫ to remove all of the amount.' },

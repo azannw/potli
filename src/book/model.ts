@@ -191,7 +191,7 @@ export interface Book {
   captures?: Seen[];
 }
 
-const EXPENSE_CATS = [
+export const EXPENSE_CATS = [
   'Food',
   'Groceries',
   'Transport',
@@ -207,7 +207,7 @@ const EXPENSE_CATS = [
   'Travel',
   'Other',
 ];
-const INCOME_CATS = ['Salary', 'Freelance', 'Allowance', 'Gift', 'Refund', 'Other'];
+export const INCOME_CATS = ['Salary', 'Freelance', 'Allowance', 'Gift', 'Refund', 'Other'];
 
 export function freshBook(): Book {
   return {

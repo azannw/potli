@@ -95,8 +95,8 @@ android {
         applicationId "com.azannw.split"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 39
-        versionName "1.1.7"
+        versionCode 40
+        versionName "1.2.0"
     }
     signingConfigs {
         debug {
@@ -143,6 +143,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // PC Manager: the small web server the computer talks to over Wi-Fi.
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // Scan a receipt: reads the letters on a photo, on the phone itself (the reader is in the app).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

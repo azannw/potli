@@ -3,6 +3,7 @@ import { Animated, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F } from '../theme';
 import { Icon, IconName, Tap } from '../ui';
+import { Writing } from '../writing';
 import type { Props, TabKey } from '../nav';
 import { getBook } from '../book/store';
 import ActivityTab from './tabs/Activity';
@@ -52,6 +53,13 @@ export default function Main({ navigation, route }: Props<'Main'>) {
     return () => sub.remove();
   }, [tab, navigation]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The writing bar, over the whole page: the pencil on Activity opens it.
+  const [writing, setWriting] = useState<{ date?: string } | null>(null);
+  const write = useCallback((date?: string) => setWriting({ date }), []);
+  const written = useCallback(() => setWriting(null), []);
+  // Another screen has opened over this one, from a notification.
+  useEffect(() => navigation.addListener('blur', written), [navigation, written]);
+
   // Groups goes straight into the group you were in last (More can change that);
   // Back from it shows them all, and a second tap on Groups stays on that list.
   const openGroups = () => {
@@ -64,7 +72,7 @@ export default function Main({ navigation, route }: Props<'Main'>) {
   const render = (k: TabKey) => {
     switch (k) {
       case 'activity':
-        return <Activity navigation={navigation} goTab={go} />;
+        return <Activity navigation={navigation} goTab={go} onWrite={write} />;
       case 'stats':
         return <Stats navigation={navigation} />;
       case 'accounts':
@@ -87,7 +95,7 @@ export default function Main({ navigation, route }: Props<'Main'>) {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} importantForAccessibility={writing ? 'no-hide-descendants' : 'auto'}>
         {TABS.map((t) =>
           seen.includes(t.key) ? (
             <View key={t.key} style={[StyleSheet.absoluteFill, { display: tab === t.key ? 'flex' : 'none' }]}>
@@ -122,6 +130,7 @@ export default function Main({ navigation, route }: Props<'Main'>) {
           );
         })}
       </View>
+      {writing ? <Writing navigation={navigation} date={writing.date} onClose={written} /> : null}
     </View>
   );
 }

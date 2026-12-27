@@ -44,6 +44,8 @@ import { currentUid, Group, patchEntry, removeEntry, saveEntry, useEntries, useE
 import type { Props } from '../nav';
 import { fromHistory, guessCat, resolveAccount } from '../book/capture';
 import { noteHints, noteIndex } from '../book/notes';
+import { isAccount, isCat, usualFor } from '../book/entry';
+import { readReceipt, receiptCat, type Receipt } from '../book/receipt';
 
 import { evalExpr, pressKey, toKeys } from '../book/keypad';
 import { AmountLine, CalcKeys, FullCalc } from '../calculator';
@@ -71,6 +73,9 @@ interface Payback {
   group: string;
   name: string;
 }
+
+/** A row of the form that was set by hand. */
+type ByHand = 'amount' | 'cat' | 'date' | 'time' | 'note';
 
 // ---------------------------------------------------------------- screen
 
@@ -105,9 +110,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const now = today();
 
   const visibleAccounts = useMemo(() => book.accounts.filter((a) => !a.hidden), [book.accounts]);
-  const firstAccount = visibleAccounts[0]?.id ?? book.accounts[0]?.id ?? '';
-  const valid = (id?: string) => !!id && book.accounts.some((a) => a.id === id && !a.hidden);
-  const validCat = (id: string | undefined, k: Kind) => !!id && book.cats.some((c) => c.id === id && c.kind === k && !c.hidden);
+  const valid = (id?: string) => isAccount(book, id);
+  const validCat = (id: string | undefined, k: Kind) => isCat(book, id, k);
   // Ranking reads every entry: once per kind until the book changes, not on every key press.
   const ranked = useMemo(() => {
     const done = new Map<'expense' | 'income', Category[]>();
@@ -121,19 +125,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     };
   }, [book.cats, book.txns, now]);
 
-  const defaultsFor = (k: Kind) => {
-    const last = book.settings.last;
-    if (k === 'transfer') {
-      const from = valid(params.account) ? params.account! : valid(last.transfer?.account) ? last.transfer!.account : firstAccount;
-      const other = visibleAccounts.find((a) => a.id !== from)?.id;
-      const to = valid(last.transfer?.to) && last.transfer!.to !== from ? last.transfer!.to : other;
-      return { account: from, to, cat: undefined as string | undefined };
-    }
-    const l = last[k];
-    const account = valid(params.account) ? params.account! : valid(l?.account) ? l!.account : firstAccount;
-    const cat = validCat(l?.cat, k) ? l!.cat : ranked(k)[0]?.id;
-    return { account, to: undefined as string | undefined, cat };
-  };
+  const defaultsFor = (k: Kind) => usualFor(book, k, ranked, params.account);
 
   const saved = params.saved ? book.saved.find((s) => s.id === params.saved) : undefined;
   // A notification from the check list: what it said, ready to save.
@@ -196,14 +188,25 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const savedRef = useRef(false);
   const photoRef = useRef(photo);
   photoRef.current = photo;
+  // Goes up when the form is not the same one any more: the next entry began, or the screen closed.
+  const formNo = useRef(0);
   // A photo taken here and not saved with the entry goes when the screen closes.
   useEffect(
     () => () => {
+      formNo.current++;
       const p = photoRef.current;
       if (!savedRef.current && p && p !== existing?.photo) Native?.deletePhoto?.(p);
     },
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  /** A photo for the form `no`; one taken here before goes. False when that form is gone, and the photo goes. */
+  const putPhoto = (path: string, no: number): boolean => {
+    const mine = no === formNo.current && !savedRef.current;
+    const old = mine ? photoRef.current : path;
+    if (old && old !== existing?.photo) Native?.deletePhoto?.(old);
+    if (mine) setPhoto(path);
+    return mine;
+  };
   // Where it happened: the saved one when editing, else the phone's location now
   // (Save where I spend). A place found now only fits an entry for today.
   const [place, setPlace] = useState<Place | undefined>(existing ? existing.place : fromCap?.place);
@@ -238,8 +241,8 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const [typing, setTyping] = useState(false);
   // The note has the keyboard: notes written before are offered under it.
   const [noteOn, setNoteOn] = useState(false);
-  // A category picked by hand here stays, whatever note is picked after it.
-  const catPicked = useRef(false);
+  // What was set by hand here stays, whatever note is picked or receipt is read after it.
+  const byHand = useRef(new Set<ByHand>()).current;
   // Room the form does not need goes to the keys (taller keys, as Money Manager has
   // them) instead of an empty band above the amount. The keys grow ONCE, when the
   // screen opens, and after that only give room back when the form needs more.
@@ -368,6 +371,33 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     if (k !== 'expense') setSplit(null);
     if (k !== 'income') setPayback(null);
   };
+
+  // Opened with the photo of a receipt: the phone reads it for a moment, and its total, date and
+  // shop fill the rows that were not set by hand meanwhile.
+  const [reading, setReading] = useState(!!params.receipt);
+  const fill = useRef<(r: Receipt) => void>(() => {});
+  fill.current = (r) => {
+    if (r.amount && !byHand.has('amount')) setExpr(toExpr(r.amount));
+    if (r.shop && !byHand.has('note')) setNote(r.shop);
+    if (r.date && !byHand.has('date')) setDate(r.date);
+    if (r.time && !byHand.has('time')) setPickedTime(r.time);
+    const c = receiptCat(book, r);
+    if (kind === 'expense' && !byHand.has('cat') && validCat(c, kind)) setCat(c);
+  };
+  useEffect(() => {
+    if (!params.receipt || !Native?.readReceipt) return;
+    const no = formNo.current;
+    Native.readReceipt(params.receipt)
+      .then((got) => {
+        if (!putPhoto(got.path, no)) return;
+        const r = readReceipt(got.lines, now);
+        fill.current(r);
+        if (!r.amount) toast('No total found. The photo is added.');
+      })
+      .catch(() => no === formNo.current && toast('That photo could not be read'))
+      .finally(() => setReading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const draft = (): Draft => ({
     kind,
@@ -514,6 +544,11 @@ export default function Add({ navigation, route }: Props<'Add'>) {
     setEvery(null);
     setSplit(null);
     setFromSavings(false);
+    formNo.current++;
+    // A day set by hand stays for the next entry. One from a receipt does not.
+    if (params.receipt && !byHand.has('date')) setDate(params.date ?? now);
+    if (params.receipt && !byHand.has('time')) setPickedTime(null);
+    (['amount', 'note', 'cat'] as const).forEach((x) => byHand.delete(x));
     toast('Saved. Add the next one.');
   };
 
@@ -585,7 +620,9 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const chooseTime = async () => {
     const t = new Date(timeMs);
     const r = await Native?.pickTime?.(t.getHours(), t.getMinutes()).catch(() => null);
-    if (r) setPickedTime([r.hour, r.minute]);
+    if (!r) return;
+    setPickedTime([r.hour, r.minute]);
+    byHand.add('time');
   };
 
   // ---------------------------------------------------------------- the screen
@@ -603,7 +640,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   const navRight = editing
     ? [{ icon: 'trash' as const, a11y: 'Delete entry', onPress: remove }]
-    : [{ icon: 'star' as const, a11y: 'Favourites', onPress: () => setSheet('saved') }];
+    : [{ icon: 'star' as const, a11y: 'Favourites', busy: reading, onPress: () => setSheet('saved') }];
 
   const placeX = (
     <Pressable
@@ -647,13 +684,12 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   // A photo from the camera or the gallery; a new one replaces one taken here.
   const takePhoto = async (from: 'camera' | 'gallery') => {
     setSheet(null);
+    const no = formNo.current;
     try {
       const p = await Native?.pickPhoto?.(from);
-      if (!p) return;
-      if (photo && photo !== existing?.photo) Native?.deletePhoto?.(photo);
-      setPhoto(p);
+      if (p) putPhoto(p, no);
     } catch {
-      toast('That photo could not be added');
+      if (no === formNo.current) toast('That photo could not be added');
     }
   };
   const dropPhoto = () => {
@@ -704,8 +740,9 @@ export default function Add({ navigation, route }: Props<'Add'>) {
   const hints = noteOn && !existing?.adjust ? noteHints(pastNotes, note) : [];
   const pickHint = (h: { note: string; cat?: string }) => {
     setNote(h.note);
+    byHand.add('note');
     // Its usual category too, unless one was picked by hand here.
-    if (kind !== 'transfer' && h.cat && !catPicked.current && validCat(h.cat, kind)) setCat(h.cat);
+    if (kind !== 'transfer' && h.cat && !byHand.has('cat') && validCat(h.cat, kind)) setCat(h.cat);
     Keyboard.dismiss();
   };
 
@@ -770,7 +807,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             value={cat}
             onPick={(c) => {
               setCat(c.id);
-              catPicked.current = true;
+              byHand.add('cat');
               setSheet(null);
             }}
           />
@@ -812,6 +849,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         onClose={() => setSheet(null)}
         onPick={(d) => {
           setDate(d);
+          byHand.add('date');
           setSheet(null);
         }}
       />
@@ -882,6 +920,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
                   setAccount(valid(s.t.account) ? s.t.account : account);
                   if (s.t.kind === 'transfer') setTo(s.t.to);
                   else setCat(s.t.cat);
+                  (['amount', 'note', 'cat'] as const).forEach((x) => byHand.add(x));
                   setSheet(null);
                 }}
                 onLongPress={() =>
@@ -945,7 +984,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
 
   return (
     <Screen>
-      <Nav left={{ icon: 'x', a11y: 'Close', onPress: cancel }} title={editing ? 'Edit entry' : 'New entry'} right={navRight} />
+      <Nav left={{ icon: 'x', a11y: 'Close', onPress: cancel }} title={editing ? 'Edit entry' : reading ? 'Reading the receipt' : 'New entry'} right={navRight} />
       <Segments items={KINDS} value={kind} onChange={switchKind} disabled={kindLocked} />
       {/* The amount stays put under the kinds; only the rows below it scroll. */}
       <AmountLine expr={expr} tint={tint} onPress={closeKeyboard} />
@@ -983,7 +1022,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
             <NoteRow
               inputRef={noteRef}
               value={note}
-              onChange={setNote}
+              onChange={(t) => {
+                byHand.add('note');
+                setNote(t);
+              }}
               onFocus={() => {
                 setTyping(true);
                 setNoteOn(true);
@@ -1065,7 +1107,10 @@ export default function Add({ navigation, route }: Props<'Add'>) {
       {/* Stays mounted while the note is typed: the keyboard slides over it and back
           off it, so the screen does not jump when the note gets or loses focus. */}
       <CalcKeys
-        onKey={(k) => setExpr((e) => pressKey(e, k))}
+        onKey={(k) => {
+          byHand.add('amount');
+          setExpr((e) => pressKey(e, k));
+        }}
         onCalc={() => setCalcOpen(true)}
         onDone={save}
         onDoneLong={editing ? undefined : saveAndNext}
@@ -1082,6 +1127,7 @@ export default function Add({ navigation, route }: Props<'Add'>) {
         color={tint}
         onClose={() => setCalcOpen(false)}
         onUse={(v) => {
+          byHand.add('amount');
           setExpr(toKeys(v));
           setCalcOpen(false);
         }}

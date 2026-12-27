@@ -24,6 +24,7 @@ Play Protect warns about apps that are not from the Play Store, more so when the
 ## Main features
 
 - **Adds your payments by itself.** When your bank or wallet sends an alert, as an app notification or an SMS, Potli reads it and adds the payment for you. If the same payment comes twice, Potli adds it only once.
+- **Write it or scan it.** Write "450 for biryani from cash" and Potli adds the entry. Or take a photo of the receipt: Potli finds the total, the date and the shop.
 - **Saves where you paid.** Turn on "Save where I spend" and Potli uses your phone's location to save the place of each payment, for example "Main Market, Lahore".
 - **Splits costs with friends.** Make a group with friends or flatmates, add shared costs, and see who owes whom.
 
@@ -45,6 +46,6 @@ Connect Potli to Claude Desktop or Claude Code with the MCP server in [`mcp/`](m
 
 ## Your data
 
-Your own money and places stay on your phone. If you use Ask Claude, what Claude reads is sent to Claude. 
+Your own money and places stay on your phone. Receipt photos are read on your phone too, with Google's ML Kit. ML Kit sends Google numbers about its own use, for example the phone model and the reading time. It does not send the photo or its text. If you use Ask Claude, what Claude reads is sent to Claude. 
 
 

@@ -140,6 +140,7 @@ export function Tap({
   role = 'button',
   selected,
   hitSlop,
+  keep,
   children,
 }: {
   onPress?: () => void;
@@ -153,6 +154,8 @@ export function Tap({
   role?: AccessibilityRole;
   selected?: boolean;
   hitSlop?: number;
+  /** How far the finger may slip and still press it. */
+  keep?: { top: number; bottom: number; left: number; right: number };
   children?: React.ReactNode;
 }) {
   const v = useRef(new Animated.Value(1)).current;
@@ -164,6 +167,7 @@ export function Tap({
       delayLongPress={delayLongPress}
       disabled={disabled}
       hitSlop={hitSlop}
+      pressRetentionOffset={keep}
       onPressIn={() => {
         setDown(true);
         Animated.timing(v, { toValue: scale, duration: 110, easing: EASE_IN, useNativeDriver: true }).start();
@@ -234,7 +238,7 @@ export function IconBtn({
 
 type NavAction =
   | { label: string; onPress: () => void; strong?: boolean; disabled?: boolean; danger?: boolean }
-  | { icon: IconName; onPress: () => void; a11y: string; primary?: boolean; disabled?: boolean; danger?: boolean; hidden?: boolean };
+  | { icon: IconName; onPress: () => void; a11y: string; primary?: boolean; disabled?: boolean; danger?: boolean; hidden?: boolean; busy?: boolean };
 
 function NavItem({ a }: { a: NavAction }) {
   if ('icon' in a) {
@@ -245,6 +249,7 @@ function NavItem({ a }: { a: NavAction }) {
         a11y={a.a11y}
         kind={a.primary ? 'pri' : 'plain'}
         disabled={a.disabled}
+        busy={a.busy}
         color={a.danger ? C.warn : undefined}
         style={[a.primary && { marginHorizontal: 4 }, a.hidden && s.unseen]}
       />
@@ -758,6 +763,15 @@ export function Fab({ onPress, a11y = 'Add', bottom = 20 }: { onPress: () => voi
   );
 }
 
+/** A smaller, dark one on the left of the +: a second way to add. */
+export function FabSide({ icon, onPress, a11y }: { icon: IconName; onPress: () => void; a11y: string }) {
+  return (
+    <Tap onPress={onPress} a11y={a11y} scale={0.9} style={s.fabSide} pressed={{ backgroundColor: C.line3 }}>
+      <Icon name={icon} size={21} color={C.fg} stroke={1.8} />
+    </Tap>
+  );
+}
+
 export type InputRef = React.ComponentRef<typeof TextInput>;
 
 /** A text field drawn as a line, not a box. */
@@ -981,9 +995,13 @@ export function Choices<K extends string | number>({
 
 type ToastMsg = { text: string; action?: { label: string; onPress: () => void } };
 let pushToast: ((m: ToastMsg) => void) | null = null;
+let dropToast: ((m: ToastMsg) => void) | null = null;
 
-export function toast(text: string, action?: ToastMsg['action']) {
-  pushToast?.({ text, action });
+/** Gives back what takes this one away before its time. */
+export function toast(text: string, action?: ToastMsg['action']): () => void {
+  const m = { text, action };
+  pushToast?.(m);
+  return () => dropToast?.(m);
 }
 
 export function ToastHost() {
@@ -994,15 +1012,22 @@ export function ToastHost() {
   const pan = useRef(new Animated.ValueXY()).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const shown = useRef<ToastMsg | null>(null);
+
   const close = useRef(() => {
     if (timer.current) clearTimeout(timer.current);
+    shown.current = null;
     setMsg(null);
     pan.setValue({ x: 0, y: 0 });
   }).current;
 
   useEffect(() => {
+    dropToast = (m) => {
+      if (shown.current === m) close();
+    };
     pushToast = (m) => {
       pan.setValue({ x: 0, y: 0 });
+      shown.current = m;
       setMsg(m);
       a.setValue(0);
       Animated.timing(a, { toValue: 1, duration: 160, useNativeDriver: true }).start();
@@ -1015,6 +1040,7 @@ export function ToastHost() {
     };
     return () => {
       pushToast = null;
+      dropToast = null;
     };
   }, [a, pan, close]);
 
@@ -1125,6 +1151,7 @@ export type IconName =
   | 'join'
   | 'pin'
   | 'camera'
+  | 'receipt'
   | 'monitor'
   | 'calc'
   | 'keys'
@@ -1200,6 +1227,7 @@ const PATHS: Record<IconName, string[]> = {
   join: ['M10 17l5-5-5-5', 'M15 12H3.5', 'M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5'],
   pin: ['M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z', 'M14.3 10a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z'],
   camera: ['M4 8.5h3.2L8.8 6h6.4l1.6 2.5H20V19H4z', 'M15.5 13.2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z'],
+  receipt: ['M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z', 'M9 8.5h6', 'M9 12.5h6'],
   monitor: ['M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z', 'M8.5 20h7', 'M12 16.5V20'],
   keys: ['M5 5h5v5H5z', 'M14 5h5v5h-5z', 'M5 14h5v5H5z', 'M14 14h5v5h-5z'],
   book: ['M12 6.5C10.5 5.3 8.3 4.8 4 5v13c4.3-.2 6.5.3 8 1.5 1.5-1.2 3.7-1.7 8-1.5V5c-4.3-.2-6.5.3-8 1.5z', 'M12 6.5V19'],
@@ -1419,6 +1447,21 @@ export const s = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
+  },
+  // On one line with the +, 10 from it.
+  fabSide: {
+    position: 'absolute',
+    right: 84,
+    bottom: 25,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#26282d',
+    borderWidth: 1,
+    borderColor: C.line3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 8,
   },
   field: {
     fontFamily: F.regular,

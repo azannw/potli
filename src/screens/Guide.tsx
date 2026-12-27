@@ -17,6 +17,7 @@ import {
   GroupPic,
   MorePic,
   PaidBackPic,
+  SayPic,
   SearchPic,
   SplitPic,
   StatsPic,
@@ -52,6 +53,18 @@ const PARTS: Part[] = [
     pics: [<AddPic key="a" />],
     steps: ['Tap +.', 'Type the amount.', 'Select a category and an account.', 'Tap Save.'],
     notes: ['Hold Save to save and add one more.'],
+  },
+  {
+    key: 'say',
+    icon: 'receipt',
+    title: 'Write it or scan it',
+    about: 'Write an entry as one sentence, or take a photo of the receipt.',
+    pics: [<SayPic key="a" />],
+    steps: ['On Activity, tap the pencil.', 'Write a sentence, for example "450 for biryani from cash".', 'Tap the tick to save.'],
+    notes: [
+      'The words that Potli understands light up.',
+      'To scan a receipt, tap the receipt next to the empty line. Potli finds the total, the date and the shop. The photo is read on your phone.',
+    ],
   },
   {
     key: 'calc',
